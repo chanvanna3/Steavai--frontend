@@ -98,12 +98,101 @@ async function decodeDuration(blob: Blob): Promise<number> {
   }
 }
 
+function resolveGeminiVoice(voice: VoiceName, segmentId: number): "Puck" | "Kore" | null {
+  if (voice === "gemini-Puck") return "Puck";
+  if (voice === "gemini-Kore") return "Kore";
+  if (voice === "gemini-Puck-Kore") return segmentId % 2 === 1 ? "Puck" : "Kore";
+  return null;
+}
+
+function isRenderVoice(
+  voice: VoiceName,
+): voice is "km-KH-PisethNeural" | "km-KH-SreymomNeural" {
+  return voice === "km-KH-PisethNeural" || voice === "km-KH-SreymomNeural";
+}
+
+export function isGeminiTtsVoice(voice: VoiceName): boolean {
+  return !isRenderVoice(voice);
+}
+
+function decodeBase64Audio(data: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+async function synthesizeWithGemini(
+  segment: DubSegment,
+  voice: "Puck" | "Kore",
+  apiKeys: string[],
+  onAttempt?: (url: string, message: string) => void,
+): Promise<VoiceClip> {
+  const keys = apiKeys.map((key) => key.trim()).filter(Boolean);
+  if (!keys.length) throw new Error("Add at least one Gemini API key in Settings.");
+
+  const { GoogleGenAI } = await import("@google/genai");
+  const failures: string[] = [];
+  for (const key of keys) {
+    try {
+      const client = new GoogleGenAI({
+        apiKey: key,
+        httpOptions: { apiVersion: "v1beta" },
+      });
+      const response = await client.interactions.create({
+        model: "gemini-3.8-flash-tts",
+        input: [{
+          type: "user_input",
+          content: [{
+            type: "text",
+            text: segment.khmer_text,
+            annotations: [{
+              type: "speech_metadata",
+              style: "Speak this Khmer text naturally and clearly, without adding or omitting words.",
+            }],
+          }],
+        }],
+        response_format: { type: "audio" },
+        generation_config: {
+          speech_config: [{ voice }],
+        },
+      });
+      const audio = response.output_audio;
+      if (!audio?.data) throw new Error("Gemini TTS returned no audio data.");
+
+      const blob = new Blob([decodeBase64Audio(audio.data)], {
+        type: audio.mime_type || "audio/wav",
+      });
+      const duration = await decodeDuration(blob);
+      onAttempt?.(`Gemini ${voice}`, "Voice generated");
+      return { blob, duration, speed: 1 };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const safeMessage = message.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[API key hidden]");
+      failures.push(`Gemini ${voice}: ${safeMessage}`);
+      onAttempt?.(`Gemini ${voice}`, safeMessage);
+    }
+  }
+  throw new Error(`Gemini ${voice} TTS failed. ${failures.join(" | ")}`);
+}
+
 export async function synthesizeKhmerLine(
   segment: DubSegment,
   urls: string[],
   voice: VoiceName,
+  apiKeys: string[],
   onAttempt?: (url: string, message: string) => void,
 ): Promise<VoiceClip> {
+  const geminiVoice = resolveGeminiVoice(voice, segment.id);
+  if (geminiVoice) {
+    return synthesizeWithGemini(segment, geminiVoice, apiKeys, onAttempt);
+  }
+  if (!isRenderVoice(voice)) {
+    throw new Error(`Unsupported voice selection: ${voice}`);
+  }
+
   const endpoints = [...new Set(urls.map((url) => url.trim()).filter(Boolean))];
   if (!endpoints.length) {
     throw new Error("Add at least one Render TTS service URL in Settings.");

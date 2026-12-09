@@ -10,17 +10,30 @@ the Render TTS service receives Khmer text and voice settings.
 2. Leave **Root Directory** at the repository root.
 3. Use the Vite defaults, or set **Build Command** to `npm run build` and
    **Output Directory** to `dist`.
-4. Add `VITE_TTS_URLS` as an environment variable with the public Render service
-   URL, for example `https://steavai-backend.onrender.com`. Use the service root;
-   do not append `/tts` or `/health`. For multiple services, separate URLs with
-   commas.
+4. The locked Free1 service at `https://steavai-backend.onrender.com` is
+   included by default. `VITE_TTS_URLS` is optional and can contain additional
+   public Render service roots separated by commas.
 5. Deploy. Redeploy after changing environment variables.
 
 The Gemini API key is entered in the app and stored in that browser's local
-storage. Do not put it in Vercel environment variables. If a previously saved
-TTS URL overrides the deployed default, update or remove it in the app's TTS
-settings. If a generated Khmer voice line cannot fit its available time, the
-app uses Gemini to shorten that translation and regenerate the line.
+storage. Do not put it in Vercel environment variables. Remove previously saved
+TTS URLs in the app's settings if they are no longer needed. If a generated
+Khmer voice line cannot fit its available time, the app uses Gemini to shorten
+that translation and regenerate the line.
+
+The Steav ai Server panel keeps Free1 locked, lets you check its `/health`
+endpoint, and supports adding/removing custom server URLs. The built-in service
+receives Khmer text and voice settings only, not video or Gemini API keys.
+
+Video output settings can burn translated Khmer subtitles into the exported
+MP4 and blur an area selected by dragging on the video preview. Both effects
+are off by default; transcription still runs for dubbing. Newly generated voice
+lines move the preview to their timestamp without starting playback.
+
+The voice selector also offers Gemini TTS voices Puck and Kore, including an
+alternating Puck/Kore mode. These voices use the saved Gemini API key directly
+from the browser and consume Gemini API quota; Piseth and Sreymom continue to
+use the Render TTS service.
 
 ## Run locally
 
@@ -31,8 +44,9 @@ npm.cmd install
 npm.cmd run dev
 ```
 
-Open <http://localhost:5173>. During development the app defaults to the local
-TTS service at `http://localhost:8001`; see [backend](../backend/README.md).
+Open <http://localhost:5173>. To use a local TTS service, add
+`http://localhost:8001` as a custom URL in the Steav ai Server panel; see
+[backend](../backend/README.md).
 
 ## Validate
 

@@ -6,10 +6,13 @@ import {
   CircleDot,
   Clock3,
   Download,
+  Eye,
+  EyeOff,
   FileAudio,
   FileVideo2,
   KeyRound,
   LoaderCircle,
+  LockKeyhole,
   Mic2,
   Plus,
   Radio,
@@ -23,19 +26,34 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ChangeEvent, DragEvent } from "react";
-import type { DubSegment, LogEntry, ServiceState, VoiceClip, VoiceName } from "./types";
+import type { ChangeEvent, DragEvent, PointerEvent as ReactPointerEvent } from "react";
+import type { DubSegment, LogEntry, NormalizedRegion, ServiceState, VoiceClip, VoiceName } from "./types";
 import { shortenKhmerLine, transcribeAndTranslate } from "./utils/geminiService";
-import { extractAudio, exportDubbedVideo, splitAudioIntoChunks } from "./utils/ffmpegHelper";
-import { loadApiKeys, loadTtsUrls, loadVoice, saveApiKeys, saveTtsUrls, saveVoice } from "./utils/settings";
+import { createSubtitleOverlays, extractAudio, exportDubbedVideo, splitAudioIntoChunks } from "./utils/ffmpegHelper";
+import {
+  loadApiKeys,
+  loadAutoSubtitles,
+  loadBlurSubtitles,
+  loadTtsUrls,
+  loadVoice,
+  saveApiKeys,
+  saveAutoSubtitles,
+  saveBlurSubtitles,
+  saveTtsUrls,
+  saveVoice,
+  builtInTtsUrl,
+} from "./utils/settings";
 import { fitVoiceClipsIntoGaps, maxPlaybackRate } from "./utils/timeline";
-import { synthesizeKhmerLine, wakeTtsServices } from "./utils/ttsService";
+import { isGeminiTtsVoice, synthesizeKhmerLine, wakeTtsServices } from "./utils/ttsService";
 
 type PipelineStage = "idle" | "extract" | "transcribe" | "voice" | "export" | "done" | "error";
 
 const voiceNames: Record<VoiceName, string> = {
   "km-KH-PisethNeural": "Piseth · ប្រុស",
   "km-KH-SreymomNeural": "Sreymom · ស្រី",
+  "gemini-Puck": "Puck · Gemini",
+  "gemini-Kore": "Kore · Gemini",
+  "gemini-Puck-Kore": "Puck + Kore · ឆ្លាស់តាមបន្ទាត់",
 };
 
 const stepTitles = ["ទាញសំឡេង & ស្គាល់អត្ថបទ", "បកប្រែ & បង្កើតសំឡេង", "លាយសំឡេង & Export"];
@@ -43,6 +61,10 @@ const stepTitles = ["ទាញសំឡេង & ស្គាល់អត្ថ�
 function errorText(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return message.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[API key hidden]");
+}
+
+function hideServerUrls(message: string): string {
+  return message.replace(/https?:\/\/[^\s"'<>]+/gi, "Steav server");
 }
 
 function formatClock(seconds: number): string {
@@ -61,6 +83,8 @@ function srtTime(seconds: number): string {
 
 function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const blurStartRef = useRef<{ x: number; y: number } | null>(null);
   const selectionToken = useRef(0);
   const wakePromise = useRef<Promise<ServiceState[]> | null>(null);
   const extractionBusy = useRef(false);
@@ -71,7 +95,15 @@ function App() {
   const [keys, setKeys] = useState(loadApiKeys);
   const [ttsUrls, setTtsUrls] = useState(loadTtsUrls);
   const [urlDraft, setUrlDraft] = useState("");
+  const [addingServer, setAddingServer] = useState(false);
+  const [showServerDetails, setShowServerDetails] = useState(false);
   const [voice, setVoice] = useState<VoiceName>(loadVoice);
+  const [autoSubtitles, setAutoSubtitles] = useState(loadAutoSubtitles);
+  const [blurOriginalSubtitles, setBlurOriginalSubtitles] = useState(loadBlurSubtitles);
+  const [blurRegion, setBlurRegion] = useState<NormalizedRegion | null>(null);
+  const [blurDraft, setBlurDraft] = useState<NormalizedRegion | null>(null);
+  const [selectingBlurRegion, setSelectingBlurRegion] = useState(false);
+  const [previewTime, setPreviewTime] = useState(0);
   const [originalVolume, setOriginalVolume] = useState(0);
   const [segments, setSegments] = useState<DubSegment[]>([]);
   const [clips, setClips] = useState<Array<VoiceClip | null>>([]);
@@ -88,13 +120,20 @@ function App() {
   const addLog = useCallback((message: string, level: LogEntry["level"] = "info") => {
     setLogs((current) => [
       ...current.slice(-79),
-      { id: Date.now() + Math.random(), time: new Date().toLocaleTimeString(), level, message },
+      {
+        id: Date.now() + Math.random(),
+        time: new Date().toLocaleTimeString(),
+        level,
+        message: hideServerUrls(message),
+      },
     ]);
   }, []);
 
   useEffect(() => saveApiKeys(keys), [keys]);
   useEffect(() => saveTtsUrls(ttsUrls), [ttsUrls]);
   useEffect(() => saveVoice(voice), [voice]);
+  useEffect(() => saveAutoSubtitles(autoSubtitles), [autoSubtitles]);
+  useEffect(() => saveBlurSubtitles(blurOriginalSubtitles), [blurOriginalSubtitles]);
   useEffect(() => () => {
     if (videoUrl) URL.revokeObjectURL(videoUrl);
   }, [videoUrl]);
@@ -117,7 +156,7 @@ function App() {
     setServices(results);
     results.forEach((service) => {
       addLog(
-        `${service.status === "ready" ? "TTS ready" : "TTS unavailable"} · ${service.url} · ${service.message}`,
+        `${service.url === builtInTtsUrl ? "Free1" : "Custom server"} · ${service.status === "ready" ? "TTS ready" : "TTS unavailable"} · ${service.message}`,
         service.status === "ready" ? "success" : "warning",
       );
     });
@@ -146,6 +185,10 @@ function App() {
     setFile(selected);
     setVideoUrl(nextUrl);
     setDuration(0);
+    setPreviewTime(0);
+    setBlurRegion(null);
+    setBlurDraft(null);
+    setSelectingBlurRegion(blurOriginalSubtitles);
     setAudio(null);
     setSegments([]);
     setClips([]);
@@ -154,7 +197,7 @@ function App() {
     setProgress(0);
     setPreparing(true);
     addLog(`បានជ្រើសរើស ${selected.name} · ${(selected.size / (1024 * 1024)).toFixed(1)} MB`, "info");
-    void pingServices(ttsUrls);
+    if (!isGeminiTtsVoice(voice)) void pingServices(ttsUrls);
 
     try {
       const extracted = await extractAudio(selected, (fraction) => {
@@ -173,7 +216,7 @@ function App() {
       if (selectionToken.current === token) setPreparing(false);
       extractionBusy.current = false;
     }
-  }, [addLog, pingServices, ttsUrls]);
+  }, [addLog, blurOriginalSubtitles, pingServices, ttsUrls, voice]);
 
   const onFileInput = (event: ChangeEvent<HTMLInputElement>) => {
     const selected = event.currentTarget.files?.[0];
@@ -192,6 +235,35 @@ function App() {
     setKeys((current) => current.map((key, keyIndex) => keyIndex === index ? value : key));
   };
 
+  const addTtsServer = () => {
+    const value = urlDraft.trim().replace(/\/+$/, "");
+    if (!value) {
+      addLog("បញ្ចូល Render server URL ជាមុនសិន។", "warning");
+      return;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(value);
+    } catch {
+      addLog("Render server URL មិនត្រឹមត្រូវទេ។", "error");
+      return;
+    }
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+    if (parsed.protocol !== "https:" && !(local && parsed.protocol === "http:")) {
+      addLog("TTS server ត្រូវប្រើ HTTPS (HTTP អនុញ្ញាតតែ localhost)។", "error");
+      return;
+    }
+    const normalized = parsed.href.replace(/\/+$/, "");
+    if (ttsUrls.some((url) => url.replace(/\/+$/, "") === normalized)) {
+      addLog("Server URL នេះមានក្នុងបញ្ជីរួចហើយ។", "warning");
+      return;
+    }
+    setTtsUrls((current) => [...current, normalized]);
+    setUrlDraft("");
+    setAddingServer(false);
+    addLog("បានបន្ថែម Render voice server។ ចុច Check servers ដើម្បីពិនិត្យ។", "success");
+  };
+
   const updateSegment = (
     index: number,
     field: "khmer_text" | "start" | "end",
@@ -208,14 +280,96 @@ function App() {
     setOutputUrl("");
   };
 
+  const seekPreviewTo = (segment: DubSegment) => {
+    const preview = videoRef.current;
+    if (!preview) return;
+    preview.pause();
+    preview.currentTime = Math.max(0, Math.min(segment.start, duration));
+  };
+
+  const updateBlurRegionFromPointer = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ): NormalizedRegion | null => {
+    const start = blurStartRef.current;
+    if (!start) return null;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return null;
+    const x = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+    const y = Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height));
+    const region = {
+      x: Math.min(start.x, x),
+      y: Math.min(start.y, y),
+      width: Math.abs(x - start.x),
+      height: Math.abs(y - start.y),
+    };
+    setBlurDraft(region);
+    return region;
+  };
+
+  const handleBlurPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!selectingBlurRegion) return;
+    event.preventDefault();
+    const bounds = event.currentTarget.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const point = {
+      x: Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)),
+      y: Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)),
+    };
+    blurStartRef.current = point;
+    setBlurDraft({ ...point, width: 0, height: 0 });
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const handleBlurPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (selectingBlurRegion) updateBlurRegionFromPointer(event);
+  };
+
+  const handleBlurPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!selectingBlurRegion || !blurStartRef.current) return;
+    const region = updateBlurRegionFromPointer(event);
+    blurStartRef.current = null;
+    setBlurDraft(null);
+    const preview = videoRef.current;
+    if (
+      !region ||
+      region.width * (preview?.videoWidth ?? 0) < 8 ||
+      region.height * (preview?.videoHeight ?? 0) < 8
+    ) {
+      addLog("អូសជ្រើសតំបន់ subtitle ឲ្យធំជាងនេះសិន (យ៉ាងតិច 8 pixels)។", "warning");
+      return;
+    }
+    setBlurRegion(region);
+    setSelectingBlurRegion(false);
+    setOutputUrl("");
+    addLog("បានកំណត់តំបន់ blur។ វានឹងអនុវត្តក្នុង preview និង MP4 export។", "success");
+  };
+
+  const toggleAutoSubtitles = (enabled: boolean) => {
+    setAutoSubtitles(enabled);
+    setOutputUrl("");
+  };
+
+  const toggleBlurOriginalSubtitles = (enabled: boolean) => {
+    setBlurOriginalSubtitles(enabled);
+    setOutputUrl("");
+    if (enabled && file && !blurRegion) {
+      videoRef.current?.pause();
+      setSelectingBlurRegion(true);
+      addLog("អូសលើ preview ដើម្បីជ្រើសតំបន់ subtitle ដើមដែលត្រូវ blur។", "info");
+    } else {
+      setSelectingBlurRegion(false);
+    }
+  };
+
   const regenerateLine = async (index: number) => {
     const segment = segments[index];
     if (!segment) return;
     setRegenerating(index);
     try {
-      const clip = await synthesizeKhmerLine(segment, ttsUrls, voice, (url, message) => {
-        if (message !== "Voice generated") addLog(`${url}: ${message}`, "warning");
+      const clip = await synthesizeKhmerLine(segment, ttsUrls, voice, keys, (_url, message) => {
+        if (message !== "Voice generated") addLog(`Steav server: ${message}`, "warning");
       });
+      seekPreviewTo(segment);
       setClips((current) => current.map((item, clipIndex) => clipIndex === index ? clip : item));
       setOutputUrl("");
       addLog(`បានបង្កើតសំឡេងបន្ទាត់ ${segment.id} ឡើងវិញ។`, "success");
@@ -233,7 +387,7 @@ function App() {
     player.onended = () => URL.revokeObjectURL(url);
     player.onerror = () => {
       URL.revokeObjectURL(url);
-      addLog("កម្មវិធីរុករកមិនអាចចាក់ MP3 voice clip នេះបានទេ។", "error");
+      addLog("កម្មវិធីរុករកមិនអាចចាក់សំឡេងបន្ទាត់នេះបានទេ។", "error");
     };
     try {
       await player.play();
@@ -255,11 +409,12 @@ function App() {
         const index = cursor++;
         if (index >= translated.length || firstError) return;
         try {
-          result[index] = await synthesizeKhmerLine(translated[index], ttsUrls, voice, (url, message) => {
+          result[index] = await synthesizeKhmerLine(translated[index], ttsUrls, voice, keys, (_url, message) => {
             if (message !== "Voice generated") {
-              addLog(`Fallback ${translated[index].id} → ${url}: ${message}`, "warning");
+              addLog(`Fallback ${translated[index].id} → Steav server: ${message}`, "warning");
             }
           });
+          seekPreviewTo(translated[index]);
           done += 1;
           setProgress(54 + Math.round((done / translated.length) * 28));
           addLog(`បានបង្កើតសំឡេង ${done}/${translated.length} បន្ទាត់។`, "success");
@@ -325,8 +480,9 @@ function App() {
           fittedSegments[index],
           ttsUrls,
           voice,
-          (url, message) => {
-            if (message !== "Voice generated") addLog(`${url}: ${message}`, "warning");
+          keys,
+          (_url, message) => {
+            if (message !== "Voice generated") addLog(`Steav server: ${message}`, "warning");
           },
         );
         setSegments([...fittedSegments]);
@@ -347,13 +503,32 @@ function App() {
     setClips(fittedClips);
     setStage("export");
     setProgress(84);
-    addLog("កំពុងលាយសំឡេងតាម timestamp និង copy video stream ដោយមិន re-encode frame។", "info");
+    if (blurOriginalSubtitles && !blurRegion) {
+      throw new Error("Select the original subtitle area in the video preview before exporting with blur enabled.");
+    }
+    const preview = videoRef.current;
+    const videoDimensions = {
+      width: preview?.videoWidth ?? 0,
+      height: preview?.videoHeight ?? 0,
+    };
+    const subtitleOverlays = autoSubtitles
+      ? await createSubtitleOverlays(fit.segments, videoDimensions.width, videoDimensions.height)
+      : [];
+    addLog(
+      blurOriginalSubtitles || autoSubtitles
+        ? "កំពុងលាយសំឡេង បន្ថែម blur/subtitle និង encode វីដេអូ…"
+        : "កំពុងលាយសំឡេងតាម timestamp និង copy video stream ដោយមិន re-encode frame។",
+      "info",
+    );
     const result = await exportDubbedVideo(
       selectedFile,
       duration,
       fit.segments,
       fittedClips,
       originalVolume / 100,
+      videoDimensions,
+      blurOriginalSubtitles ? blurRegion : null,
+      subtitleOverlays,
       (fraction) => setProgress(84 + Math.round(fraction * 15)),
     );
     const nextUrl = URL.createObjectURL(result);
@@ -380,7 +555,7 @@ function App() {
       if (!Number.isFinite(duration) || duration <= 0) {
         throw new Error("Wait for the video preview duration to load, then start dubbing again.");
       }
-      if (wakePromise.current) await wakePromise.current;
+      if (!isGeminiTtsVoice(voice) && wakePromise.current) await wakePromise.current;
       addLog("កំពុងបែងសំឡេងជា chunk និងផ្ញើទៅ Gemini ពី browser ផ្ទាល់។", "info");
       const chunks = await splitAudioIntoChunks(audio, duration, (fraction) => {
         setProgress(20 + Math.round(fraction * 5));
@@ -446,6 +621,9 @@ function App() {
         ? 2
         : -1;
   const latestLog = logs[logs.length - 1];
+  const activeSubtitle = autoSubtitles
+    ? segments.find((segment) => previewTime >= segment.start && previewTime <= segment.end)
+    : undefined;
 
   return (
     <div className="studio-shell">
@@ -458,7 +636,7 @@ function App() {
             <h1>បកប្រែសំឡេងវីដេអូជាភាសាខ្មែរ</h1>
           </div>
         </div>
-        <p className="hero-description">ស្គាល់សំឡេង បកប្រែជាខ្មែរ និងបង្កើត voice ដោយ Gemini និង TTS នៅក្នុង browser</p>
+        <p className="hero-description">ស្គាល់សំឡេង បកប្រែជាខ្មែរ និងបង្កើត voice ដោយ Gemini និង $teav TTS នៅក្នុង browser</p>
         <div className="hero-tools">
           <span className="topbar-status"><ShieldCheck size={15} /> VIDEO LOCAL · API DIRECT</span>
         </div>
@@ -517,12 +695,55 @@ function App() {
                   <RefreshCw size={15} />
                 </button>
               </div>
-              <video
-                src={videoUrl}
-                controls
-                playsInline
-                onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)}
-              />
+              <div
+                className={`preview-stage ${selectingBlurRegion ? "is-selecting-blur" : ""}`}
+                onPointerDown={handleBlurPointerDown}
+                onPointerMove={handleBlurPointerMove}
+                onPointerUp={handleBlurPointerUp}
+                onPointerCancel={() => {
+                  blurStartRef.current = null;
+                  setBlurDraft(null);
+                }}
+              >
+                <video
+                  ref={videoRef}
+                  src={videoUrl}
+                  controls={!selectingBlurRegion}
+                  playsInline
+                  onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)}
+                  onTimeUpdate={(event) => setPreviewTime(event.currentTarget.currentTime)}
+                />
+                {blurOriginalSubtitles && blurRegion && (
+                  <div
+                    className="subtitle-blur-mask"
+                    style={{
+                      left: `${blurRegion.x * 100}%`,
+                      top: `${blurRegion.y * 100}%`,
+                      width: `${blurRegion.width * 100}%`,
+                      height: `${blurRegion.height * 100}%`,
+                    }}
+                  />
+                )}
+                {selectingBlurRegion && (
+                  <div className="blur-select-hint">អូសលើ subtitle ដើម ដើម្បីជ្រើសតំបន់ blur</div>
+                )}
+                {selectingBlurRegion && blurDraft && blurDraft.width > 0 && blurDraft.height > 0 && (
+                  <div
+                    className="subtitle-blur-mask blur-selection-preview"
+                    style={{
+                      left: `${blurDraft.x * 100}%`,
+                      top: `${blurDraft.y * 100}%`,
+                      width: `${blurDraft.width * 100}%`,
+                      height: `${blurDraft.height * 100}%`,
+                    }}
+                  />
+                )}
+                {activeSubtitle && (
+                  <div className="preview-subtitle" aria-live="polite">
+                    {activeSubtitle.khmer_text}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -587,9 +808,9 @@ function App() {
                 <span className="activity-mini-label"><Activity size={13} /> Activity & Logs</span>
                 <p
                   className={`activity-mini-message ${latestLog ? `log-${latestLog.level}` : ""}`}
-                  title={latestLog?.message}
+                  title={latestLog ? hideServerUrls(latestLog.message) : undefined}
                 >
-                  {latestLog?.message || "Ready. Video and API keys stay in your browser."}
+                  {(latestLog ? hideServerUrls(latestLog.message) : "") || "Ready. Video and API keys stay in your browser."}
                 </p>
                 <span className="activity-mini-count">{logs.length}</span>
               </summary>
@@ -597,7 +818,7 @@ function App() {
                 {logs.length ? logs.slice(-8).reverse().map((entry) => (
                   <div className={`log-entry log-${entry.level}`} key={entry.id}>
                     <time>{entry.time}</time>
-                    <p>{entry.message}</p>
+                    <p>{hideServerUrls(entry.message)}</p>
                   </div>
                 )) : (
                   <div className="log-empty"><span className="prompt-mark">studio@local:~$</span><p>Ready. Video and API keys stay in your browser.</p></div>
@@ -676,6 +897,62 @@ function App() {
               <div className="secure-tag"><ShieldCheck size={13} /> LOCAL</div>
             </div>
 
+            <section className="output-settings" aria-label="Video output settings">
+              <div className="output-settings-title">VIDEO OUTPUT</div>
+              <label className="output-toggle">
+                <span className="output-toggle-copy">
+                  <strong>Auto Subtitle from Transcribe video</strong>
+                  <small>ដុត subtitle ខ្មែរ ជាប់លើ MP4 ពេល export</small>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={autoSubtitles}
+                  onChange={(event) => toggleAutoSubtitles(event.currentTarget.checked)}
+                />
+                <span className="toggle-track" aria-hidden="true"><span /></span>
+              </label>
+              <label className="output-toggle">
+                <span className="output-toggle-copy">
+                  <strong>Auto blur original subtitles</strong>
+                  <small>{blurRegion ? "តំបន់ blur បានជ្រើសរួច" : "បើកហើយអូសជ្រើសតំបន់ក្នុង preview"}</small>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={blurOriginalSubtitles}
+                  onChange={(event) => toggleBlurOriginalSubtitles(event.currentTarget.checked)}
+                />
+                <span className="toggle-track" aria-hidden="true"><span /></span>
+              </label>
+              {blurOriginalSubtitles && (
+                <div className="blur-region-actions">
+                  <button
+                    className="setting-action"
+                    onClick={() => {
+                      if (!file) return;
+                      videoRef.current?.pause();
+                      setBlurRegion(null);
+                      setOutputUrl("");
+                      setSelectingBlurRegion(true);
+                    }}
+                    disabled={!file}
+                  >
+                    {blurRegion ? "ជ្រើសតំបន់ឡើងវិញ" : "ជ្រើសតំបន់ blur"}
+                  </button>
+                  {blurRegion && (
+                    <button
+                      className="setting-action"
+                      onClick={() => {
+                        setBlurRegion(null);
+                        setOutputUrl("");
+                      }}
+                    >
+                      លុបតំបន់
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+
             <div className="service-block">
               <div className="service-label"><KeyRound size={15} /><strong>Gemini API Keys</strong><span>TRANSCRIBE · TRANSLATE</span></div>
               <p className="service-description">API key រក្សាទុកក្នុង localStorage និងផ្ញើពី browser ទៅ Google ផ្ទាល់។</p>
@@ -711,35 +988,83 @@ function App() {
             <div className="service-divider" />
 
             <div className="service-block">
-              <div className="service-label"><Radio size={15} /><strong>Render Voice Servers</strong><span>EDGE TTS PROXY</span></div>
-              <p className="service-description">ពេលដាក់វីដេអូ នឹង ping `/health` ទៅគ្រប់ URL។ Server ទទួលតែ Khmer text និង voice settings មិនទទួល video/API key ទេ។</p>
+              <div className="service-label"><Radio size={15} /><strong>Steav ai Server</strong><span>Steav TTS PROXY</span></div>
+              <p className="service-description">Free Built-in $teav Service #1 (Free1) ត្រូវបាន lock។ Check servers នឹង ping `/health`; server ទទួលតែ Khmer text និង voice settings មិនទទួល video/API key ទេ។</p>
               <div className="tts-url-list">
-                {ttsUrls.map((url, index) => {
+                {(() => {
+                  const service = services.find((item) => item.url === builtInTtsUrl);
+                  const stateClass = service?.status === "ready"
+                    ? "server-active"
+                    : service?.status === "checking"
+                      ? "server-checking"
+                      : service
+                        ? "server-offline"
+                        : "server-not-checked";
+                  const stateText = service?.status === "ready"
+                    ? "Active"
+                    : service?.status === "checking"
+                      ? "Checking"
+                      : service
+                        ? "Unavailable"
+                        : "Not checked";
+                  return (
+                    <div className="tts-server-card built-in-server" key={builtInTtsUrl}>
+                      <div className="tts-server-title">
+                        <LockKeyhole size={14} />
+                        <strong>Free Built-in $teav Service #1 (Free1)</strong>
+                      </div>
+                      {showServerDetails && <input className="builtin-server-url" readOnly value={builtInTtsUrl} aria-label="Built-in Free1 server URL" />}
+                      <div className="tts-server-meta">
+                        <span className={`server-status-badge ${stateClass}`}>Free · {stateText}</span>
+                        <LockKeyhole size={13} aria-label="Locked built-in server" />
+                      </div>
+                    </div>
+                  );
+                })()}
+                {ttsUrls.filter((url) => url !== builtInTtsUrl).map((url, index) => {
                   const service = services.find((item) => item.url === url);
                   return (
                     <div className="tts-url-row" key={`${url}-${index}`}>
                       <div className="service-indicator">
                         {service?.status === "checking" ? <LoaderCircle className="spin" size={13} /> : service?.status === "ready" ? <span className="online-dot" /> : <span className="offline-dot" />}
                       </div>
-                      <input value={url} onChange={(event) => setTtsUrls((current) => current.map((item, itemIndex) => itemIndex === index ? event.currentTarget.value : item))} aria-label={`TTS service URL ${index + 1}`} placeholder="https://your-service.onrender.com" />
-                      <button className="tiny-icon" onClick={() => setTtsUrls((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Remove TTS URL"><Trash2 size={13} /></button>
-                      {service && <small className={service.status === "ready" ? "state-ready" : service.status === "checking" ? "state-checking" : "state-unavailable"}>{service.status === "ready" ? "READY" : service.status === "checking" ? "WAKING" : "OFFLINE"}</small>}
+                      <input
+                        value={url}
+                        onChange={(event) => {
+                          const value = event.currentTarget.value;
+                          setTtsUrls((current) => current.map((item) => item === url ? value : item));
+                        }}
+                        aria-label={`Custom TTS service URL ${index + 1}`}
+                        placeholder="https://your-service.onrender.com"
+                      />
+                      <button className="tiny-icon" onClick={() => setTtsUrls((current) => current.filter((item) => item !== url))} aria-label="Remove custom TTS server"><Trash2 size={13} /></button>
+                      {service && <small className={service.status === "ready" ? "state-ready" : service.status === "checking" ? "state-checking" : "state-unavailable"}>{service.status === "ready" ? "READY" : service.status === "checking" ? "CHECKING" : "OFFLINE"}</small>}
                     </div>
                   );
                 })}
               </div>
-              <div className="add-url-row">
-                <input value={urlDraft} onChange={(event) => setUrlDraft(event.currentTarget.value)} placeholder="https://service.onrender.com" aria-label="New TTS service URL" />
-                <button className="add-button" onClick={() => {
-                  const value = urlDraft.trim().replace(/\/+$/, "");
-                  if (value) setTtsUrls((current) => [...current, value]);
-                  setUrlDraft("");
-                }}><Plus size={14} /> Add</button>
+              {addingServer && (
+                <div className="add-url-row">
+                  <input value={urlDraft} onChange={(event) => setUrlDraft(event.currentTarget.value)} placeholder="https://steav.sombokrean.com/" aria-label="New Steav server URL" />
+                  <button className="add-button" onClick={addTtsServer}><Plus size={14} /> Add</button>
+                </div>
+              )}
+              <div className="server-actions">
+                <button className="server-action-button" onClick={() => setAddingServer((current) => !current)}>
+                  <Plus size={14} /> {addingServer ? "Close" : "Add Steav Server"}
+                </button>
+                <button className="server-action-button" onClick={() => setShowServerDetails((current) => !current)}>
+                  {showServerDetails ? <EyeOff size={14} /> : <Eye size={14} />}
+                  {showServerDetails ? "Hide" : "Show"}
+                </button>
+                <button className="check-button" onClick={() => void pingServices(ttsUrls)} disabled={services.some((service) => service.status === "checking")}>
+                  {services.some((service) => service.status === "checking") ? <LoaderCircle className="spin" size={14} /> : <Check size={14} />}
+                  Check servers
+                </button>
               </div>
-              <button className="check-button" onClick={() => void pingServices(ttsUrls)} disabled={services.some((service) => service.status === "checking")}>
-                {services.some((service) => service.status === "checking") ? <LoaderCircle className="spin" size={14} /> : <RefreshCw size={14} />}
-                ពិនិត្យ / Wake servers
-              </button>
+              <div className="server-count">
+                1 Free + {ttsUrls.filter((url) => url !== builtInTtsUrl).length} custom
+              </div>
             </div>
           </section>
 

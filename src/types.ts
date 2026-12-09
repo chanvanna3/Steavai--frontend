@@ -6,12 +6,30 @@ export type DubSegment = {
   khmer_text: string;
 };
 
-export type VoiceName = "km-KH-PisethNeural" | "km-KH-SreymomNeural";
+export type VoiceName =
+  | "km-KH-PisethNeural"
+  | "km-KH-SreymomNeural"
+  | "gemini-Puck"
+  | "gemini-Kore"
+  | "gemini-Puck-Kore";
 
 export type VoiceClip = {
   blob: Blob;
   duration: number;
   speed: number;
+};
+
+export type NormalizedRegion = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type SubtitleOverlay = {
+  blob: Blob;
+  start: number;
+  end: number;
 };
 
 export type LogEntry = {
