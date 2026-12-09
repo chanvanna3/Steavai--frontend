@@ -6,6 +6,7 @@ import {
   CircleDot,
   Clock3,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   FileAudio,
@@ -677,7 +678,7 @@ function App() {
       <header className="topbar">
         <div className="hero-kicker"><span /> $TEAV AI · KHMER VIDEO STUDIO</div>
         <div className="brand-lockup">
-          <div className="brand-mark"><AudioLines size={21} /></div>
+          <img className="brand-logo" src="/steav-dubbing-logo.png" alt="Steav Dubbing logo" />
           <div>
             <p className="eyebrow">STUDIO / KHMER</p>
             <h1>បកប្រែសំឡេងវីដេអូជាភាសាខ្មែរ</h1>
@@ -1050,7 +1051,19 @@ function App() {
             </section>
 
             <div className="service-block">
-              <div className="service-label"><KeyRound size={15} /><strong>Gemini API Keys</strong><span>TRANSCRIBE · TRANSLATE</span></div>
+              <div className="service-label">
+                <KeyRound size={15} />
+                <strong>Gemini API Keys</strong>
+                <a
+                  className="service-external-link"
+                  href="https://aistudio.google.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Get API key <ExternalLink size={11} />
+                </a>
+                <span>TRANSCRIBE · TRANSLATE</span>
+              </div>
               <p className="service-description">API key រក្សាទុកក្នុង localStorage និងផ្ញើពី browser ទៅ Google ផ្ទាល់។</p>
               <div className="key-list">
                 {keys.map((key, index) => (
