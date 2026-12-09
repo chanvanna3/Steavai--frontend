@@ -302,7 +302,7 @@ export async function shortenKhmerLine(
   const prompt = [
     "Rewrite the Khmer translation of one spoken line to be concise enough to speak naturally within the given time.",
     "Use simple, common conversational Khmer and short phrasing that is easy to understand and listen to. Keep the core meaning, names, essential numbers, and speaker intent. Remove secondary details and unnecessary words; do not add explanations or repetition.",
-    "The current version was measured by TTS and is too long. Aim for the requested duration, not a full literal translation.",
+    "The current version was measured by TTS and is too long. Aim for the requested duration, not a full literal translation. The rewrite must be distinctly shorter, not just a similarly long paraphrase; prioritize only the core meaning if needed.",
     "Return only a JSON object with one property named khmer_text. The value must contain only the revised Khmer line.",
     `Current measured TTS duration: ${currentVoiceDuration.toFixed(2)} seconds.`,
     `Maximum target TTS duration: ${targetDuration.toFixed(2)} seconds (about ${targetLengthPercent}% of the current spoken length).`,

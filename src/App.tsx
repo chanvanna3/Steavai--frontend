@@ -54,6 +54,7 @@ const voiceNames: Record<VoiceName, string> = {
 };
 
 const stepTitles = ["ទាញសំឡេង & ស្គាល់អត្ថបទ", "បកប្រែ & បង្កើតសំឡេង", "លាយសំឡេង & Export"];
+const maxShortenAttempts = 4;
 
 function errorText(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
@@ -438,7 +439,7 @@ function App() {
     const fittedClips = [...generatedClips];
     let fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
 
-    for (let attempt = 0; attempt < 4; attempt += 1) {
+    for (let attempt = 0; attempt <= maxShortenAttempts; attempt += 1) {
       const tooLongIndexes = fit.segments.flatMap((segment, index) => {
         const clip = fittedClips[index];
         const availableDuration = segment.end - segment.start;
@@ -447,10 +448,17 @@ function App() {
           : [];
       });
       if (!tooLongIndexes.length) break;
-      if (attempt === 3) {
-        const ids = tooLongIndexes.map((index) => fit.segments[index].id).join(", ");
+      if (attempt === maxShortenAttempts) {
+        const details = tooLongIndexes.map((index) => {
+          const segment = fit.segments[index];
+          const clip = fittedClips[index];
+          const slotDuration = segment.end - segment.start;
+          return clip
+            ? `line ${segment.id} (${clip.duration.toFixed(1)}s voice / ${slotDuration.toFixed(1)}s available)`
+            : `line ${segment.id}`;
+        }).join(", ");
         throw new Error(
-          `Could not shorten voice line(s) ${ids} enough to fit. Edit the Khmer text or adjust the line timing, then export again.`,
+          `Could not fit voice line(s) after ${maxShortenAttempts} shortening attempts: ${details}. Edit the Khmer text or adjust the line timing, then export again.`,
         );
       }
 
@@ -467,13 +475,13 @@ function App() {
           const slotDuration = segment.end - segment.start;
           try {
             addLog(
-              `បន្ទាត់ ${segment.id} វែងជាងពេលទំនេរ។ កំពុងកាត់ឃ្លាខ្មែរ និងបង្កើតសំឡេងឡើងវិញ…`,
+              `បន្ទាត់ ${segment.id} វែងជាងពេលទំនេរ។ កំពុងកាត់ឃ្លាខ្មែរ (${attempt + 1}/${maxShortenAttempts}) និងបង្កើតសំឡេងឡើងវិញ…`,
               "info",
             );
             const shortenedText = await shortenKhmerLine(
               segment,
               clip.duration,
-              slotDuration * maxPlaybackRate * 0.9,
+              slotDuration * maxPlaybackRate * Math.max(0.55, 0.82 - attempt * 0.08),
               keys,
               (message) => addLog(message, "warning"),
             );
