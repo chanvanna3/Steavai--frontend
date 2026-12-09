@@ -279,21 +279,33 @@ export async function transcribeAndTranslate(
 
 export async function shortenKhmerLine(
   segment: DubSegment,
+  currentVoiceDuration: number,
   targetDuration: number,
   apiKeys: string[],
   onStatus?: (message: string) => void,
 ): Promise<string> {
   const keys = apiKeys.map((key) => key.trim()).filter(Boolean);
   if (!keys.length) throw new Error("Add at least one Gemini API key in Settings.");
-  if (!Number.isFinite(targetDuration) || targetDuration <= 0) {
-    throw new Error("A positive target duration is required to shorten a voice line.");
+  if (
+    !Number.isFinite(currentVoiceDuration) ||
+    currentVoiceDuration <= 0 ||
+    !Number.isFinite(targetDuration) ||
+    targetDuration <= 0
+  ) {
+    throw new Error("Valid current and target durations are required to shorten a voice line.");
   }
 
+  const targetLengthPercent = Math.max(
+    1,
+    Math.floor((targetDuration / currentVoiceDuration) * 100),
+  );
   const prompt = [
     "Rewrite the Khmer translation of one spoken line to be concise enough to speak naturally within the given time.",
-    "Preserve the original meaning, names, numbers, and speaker intent. Do not add information, explanations, or repeated phrases.",
+    "Keep the core meaning, names, essential numbers, and speaker intent. Remove secondary details and unnecessary words; do not add explanations or repetition.",
+    "The current version was measured by TTS and is too long. Aim for the requested duration, not a full literal translation.",
     "Return only a JSON object with one property named khmer_text. The value must contain only the revised Khmer line.",
-    `Target spoken duration: at most ${targetDuration.toFixed(1)} seconds.`,
+    `Current measured TTS duration: ${currentVoiceDuration.toFixed(2)} seconds.`,
+    `Maximum target TTS duration: ${targetDuration.toFixed(2)} seconds (about ${targetLengthPercent}% of the current spoken length).`,
     `Original spoken line: ${JSON.stringify(segment.original_text)}`,
     `Current Khmer translation: ${JSON.stringify(segment.khmer_text)}`,
   ].join("\n");

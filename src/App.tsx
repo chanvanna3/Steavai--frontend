@@ -283,7 +283,7 @@ function App() {
     const fittedClips = [...generatedClips];
     let fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
 
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
       const tooLongIndexes = fit.segments.flatMap((segment, index) => {
         const clip = fittedClips[index];
         const availableDuration = segment.end - segment.start;
@@ -292,7 +292,7 @@ function App() {
           : [];
       });
       if (!tooLongIndexes.length) break;
-      if (attempt === 2) {
+      if (attempt === 3) {
         const ids = tooLongIndexes.map((index) => fit.segments[index].id).join(", ");
         throw new Error(
           `Could not shorten voice line(s) ${ids} enough to fit. Edit the Khmer text or adjust the line timing, then export again.`,
@@ -301,6 +301,8 @@ function App() {
 
       for (const index of tooLongIndexes) {
         const segment = fit.segments[index];
+        const clip = fittedClips[index];
+        if (!clip) continue;
         const slotDuration = segment.end - segment.start;
         addLog(
           `បន្ទាត់ ${segment.id} វែងជាងពេលទំនេរ។ កំពុងកាត់ឃ្លាខ្មែរ និងបង្កើតសំឡេងឡើងវិញ…`,
@@ -308,6 +310,7 @@ function App() {
         );
         const shortenedText = await shortenKhmerLine(
           segment,
+          clip.duration,
           slotDuration * maxPlaybackRate * 0.9,
           keys,
           (message) => addLog(message, "warning"),
