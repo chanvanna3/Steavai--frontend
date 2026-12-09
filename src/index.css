@@ -2409,3 +2409,35 @@ body {
     font-size: 7px;
   }
 }
+
+#root {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+}
+
+body::before {
+  position: fixed;
+  z-index: 0;
+  inset: -12%;
+  content: "";
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 18% 30%, rgba(35, 155, 167, 0.13), transparent 34rem),
+    radial-gradient(ellipse at 78% 68%, rgba(54, 100, 183, 0.12), transparent 36rem),
+    radial-gradient(ellipse at 55% 8%, rgba(73, 92, 176, 0.08), transparent 30rem);
+  transform: translate3d(-1%, -1%, 0);
+  animation: ambient-drift 28s ease-in-out infinite alternate;
+}
+
+@keyframes ambient-drift {
+  to {
+    transform: translate3d(1%, 1%, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::before {
+    animation: none;
+  }
+}
