@@ -2487,14 +2487,35 @@ body::before {
   animation: ambient-drift 28s ease-in-out infinite alternate;
 }
 
+body::after {
+  position: fixed;
+  z-index: 0;
+  inset: -320px;
+  content: "";
+  pointer-events: none;
+  background-image: url("/logo.png");
+  background-repeat: repeat;
+  background-size: 280px 189px;
+  opacity: 0.065;
+  transform: translate3d(0, 0, 0);
+  animation: logo-wall-drift 55s linear infinite;
+}
+
 @keyframes ambient-drift {
   to {
     transform: translate3d(1%, 1%, 0);
   }
 }
 
+@keyframes logo-wall-drift {
+  to {
+    transform: translate3d(-280px, 189px, 0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  body::before {
+  body::before,
+  body::after {
     animation: none;
   }
 }
