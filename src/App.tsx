@@ -987,8 +987,6 @@ function App() {
           <section className="side-card service-card">
             <div className="settings-tabs" aria-label="Service configuration sections">
               <span className="active">ការកំណត់</span>
-              <span>Gemini AI</span>
-              <span>TTS / Render</span>
             </div>
             <div className="side-heading">
               <div><p className="eyebrow">CONNECTIONS / 03</p><h3>Services & Keys</h3></div>
