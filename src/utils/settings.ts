@@ -69,15 +69,7 @@ export function saveTtsUrls(urls: string[]): void {
 
 export function loadVoice(): VoiceName {
   const saved = readStorage(voiceStorageKey);
-  if (
-    saved === "km-KH-SreymomNeural" ||
-    saved === "gemini-Puck" ||
-    saved === "gemini-Kore" ||
-    saved === "gemini-Puck-Kore"
-  ) {
-    return saved;
-  }
-  return "km-KH-PisethNeural";
+  return saved === "km-KH-SreymomNeural" ? saved : "km-KH-PisethNeural";
 }
 
 export function saveVoice(voice: VoiceName): void {

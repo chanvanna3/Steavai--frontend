@@ -30,10 +30,9 @@ MP4 and blur an area selected by dragging on the video preview. Both effects
 are off by default; transcription still runs for dubbing. Newly generated voice
 lines move the preview to their timestamp without starting playback.
 
-The voice selector also offers Gemini TTS voices Puck and Kore, including an
-alternating Puck/Kore mode. These voices use the saved Gemini API key directly
-from the browser and consume Gemini API quota; Piseth and Sreymom continue to
-use the Render TTS service.
+Piseth and Sreymom are generated through the Steav Render TTS server. Gemini
+is used for transcription, translation, and shortening long Khmer lines; it is
+not used for voice generation.
 
 ## Run locally
 

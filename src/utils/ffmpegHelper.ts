@@ -250,8 +250,7 @@ export async function exportDubbedVideo(
     await ff.writeFile(inputPath, new Uint8Array(await video.arrayBuffer()));
     const args = ["-i", inputPath];
     segments.forEach((_, index) => {
-      const extension = clips[index]?.blob.type.includes("wav") ? "wav" : "mp3";
-      const clipPath = `voice-${token}-${index}.${extension}`;
+      const clipPath = `voice-${token}-${index}.mp3`;
       clipPaths.push(clipPath);
       args.push("-i", clipPath);
     });

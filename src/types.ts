@@ -8,10 +8,7 @@ export type DubSegment = {
 
 export type VoiceName =
   | "km-KH-PisethNeural"
-  | "km-KH-SreymomNeural"
-  | "gemini-Puck"
-  | "gemini-Kore"
-  | "gemini-Puck-Kore";
+  | "km-KH-SreymomNeural";
 
 export type VoiceClip = {
   blob: Blob;

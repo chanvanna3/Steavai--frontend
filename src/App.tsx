@@ -44,16 +44,13 @@ import {
   builtInTtsUrl,
 } from "./utils/settings";
 import { fitVoiceClipsIntoGaps, maxPlaybackRate } from "./utils/timeline";
-import { isGeminiTtsVoice, synthesizeKhmerLine, wakeTtsServices } from "./utils/ttsService";
+import { synthesizeKhmerLine, wakeTtsServices } from "./utils/ttsService";
 
 type PipelineStage = "idle" | "extract" | "transcribe" | "voice" | "export" | "done" | "error";
 
 const voiceNames: Record<VoiceName, string> = {
   "km-KH-PisethNeural": "Piseth · ប្រុស",
   "km-KH-SreymomNeural": "Sreymom · ស្រី",
-  "gemini-Puck": "Puck · Gemini",
-  "gemini-Kore": "Kore · Gemini",
-  "gemini-Puck-Kore": "Puck + Kore · ឆ្លាស់តាមបន្ទាត់",
 };
 
 const stepTitles = ["ទាញសំឡេង & ស្គាល់អត្ថបទ", "បកប្រែ & បង្កើតសំឡេង", "លាយសំឡេង & Export"];
@@ -147,7 +144,7 @@ function App() {
       .map((url) => ({ url, status: "checking" as const, message: "Waking service…" }));
     setServices(waiting);
     if (!urls.some((url) => url.trim())) {
-      addLog("បន្ថែម Render TTS URL ក្នុង Settings ដើម្បីប្រើ Khmer voice។", "warning");
+      addLog("បន្ថែម Steav TTS server ក្នុង Settings ដើម្បីប្រើ Khmer voice។", "warning");
       return [];
     }
     const promise = wakeTtsServices(urls);
@@ -197,7 +194,7 @@ function App() {
     setProgress(0);
     setPreparing(true);
     addLog(`បានជ្រើសរើស ${selected.name} · ${(selected.size / (1024 * 1024)).toFixed(1)} MB`, "info");
-    if (!isGeminiTtsVoice(voice)) void pingServices(ttsUrls);
+    void pingServices(ttsUrls);
 
     try {
       const extracted = await extractAudio(selected, (fraction) => {
@@ -216,7 +213,7 @@ function App() {
       if (selectionToken.current === token) setPreparing(false);
       extractionBusy.current = false;
     }
-  }, [addLog, blurOriginalSubtitles, pingServices, ttsUrls, voice]);
+  }, [addLog, blurOriginalSubtitles, pingServices, ttsUrls]);
 
   const onFileInput = (event: ChangeEvent<HTMLInputElement>) => {
     const selected = event.currentTarget.files?.[0];
@@ -366,7 +363,7 @@ function App() {
     if (!segment) return;
     setRegenerating(index);
     try {
-      const clip = await synthesizeKhmerLine(segment, ttsUrls, voice, keys, (_url, message) => {
+      const clip = await synthesizeKhmerLine(segment, ttsUrls, voice, (_url, message) => {
         if (message !== "Voice generated") addLog(`Steav server: ${message}`, "warning");
       });
       seekPreviewTo(segment);
@@ -409,7 +406,7 @@ function App() {
         const index = cursor++;
         if (index >= translated.length || firstError) return;
         try {
-          result[index] = await synthesizeKhmerLine(translated[index], ttsUrls, voice, keys, (_url, message) => {
+          result[index] = await synthesizeKhmerLine(translated[index], ttsUrls, voice, (_url, message) => {
             if (message !== "Voice generated") {
               addLog(`Fallback ${translated[index].id} → Steav server: ${message}`, "warning");
             }
@@ -480,7 +477,6 @@ function App() {
           fittedSegments[index],
           ttsUrls,
           voice,
-          keys,
           (_url, message) => {
             if (message !== "Voice generated") addLog(`Steav server: ${message}`, "warning");
           },
@@ -555,7 +551,7 @@ function App() {
       if (!Number.isFinite(duration) || duration <= 0) {
         throw new Error("Wait for the video preview duration to load, then start dubbing again.");
       }
-      if (!isGeminiTtsVoice(voice) && wakePromise.current) await wakePromise.current;
+      if (wakePromise.current) await wakePromise.current;
       addLog("កំពុងបែងសំឡេងជា chunk និងផ្ញើទៅ Gemini ពី browser ផ្ទាល់។", "info");
       const chunks = await splitAudioIntoChunks(audio, duration, (fraction) => {
         setProgress(20 + Math.round(fraction * 5));
@@ -793,7 +789,7 @@ function App() {
                 </a>
               )}
             </div>
-            {preparing && <p className="inline-hint"><LoaderCircle className="spin" size={13} /> កំពុងទាញយកសំឡេង និង wake Render TTS server ក្នុងពេលតែមួយ…</p>}
+            {preparing && <p className="inline-hint"><LoaderCircle className="spin" size={13} /> កំពុងទាញយកសំឡេង និង wake Steav TTS server ក្នុងពេលតែមួយ…</p>}
           </section>
 
           <div className="studio-stats">
