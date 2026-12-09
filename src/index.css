@@ -572,6 +572,44 @@ button:disabled {
   gap: 10px;
 }
 
+.segment-tabs {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 2px 2px 8px;
+  scrollbar-width: thin;
+}
+
+.segment-tab {
+  display: inline-flex;
+  flex: 0 0 42px;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 6px;
+  border: 1px solid #303443;
+  border-radius: 6px;
+  color: #9299ab;
+  background: #131620;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 750;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.segment-tab.is-selected {
+  border-color: #9272ed;
+  color: #f0eef9;
+  background: rgba(142, 100, 255, 0.18);
+  box-shadow: 0 0 12px rgba(107, 73, 220, 0.14);
+}
+
+.segment-tab:focus-visible {
+  outline: 2px solid #78e9db;
+  outline-offset: 2px;
+}
+
 .segment-row {
   min-width: 0;
   padding: 12px;
@@ -2207,6 +2245,25 @@ body {
   border-color: #1d4051;
   border-radius: 5px;
   background: rgba(7, 18, 30, 0.75);
+}
+
+.segment-tab {
+  border-color: #24465a;
+  color: #93c9cf;
+  background: #0e2231;
+}
+
+.segment-tab:hover:not(.is-selected) {
+  border-color: #3a9c9b;
+  color: #d6fffa;
+  background: #12323c;
+}
+
+.segment-tab.is-selected {
+  border-color: #41d7b8;
+  color: #e7fffb;
+  background: linear-gradient(120deg, rgba(22, 139, 130, 0.8), rgba(40, 103, 167, 0.8));
+  box-shadow: 0 0 12px rgba(56, 203, 189, 0.2);
 }
 
 .khmer-edit {

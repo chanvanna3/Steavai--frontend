@@ -98,9 +98,9 @@ async function generateForChunk(
 ): Promise<unknown> {
   const encodedAudio = await base64FromBlob(chunk);
   const prompt = [
-    `Transcribe and translate all audible speech in audio chunk ${chunkIndex + 1} of ${chunkCount}.`,
-    "Return only a JSON array. For every spoken line include a stable integer id, start and end times in seconds relative to the beginning of this chunk, original_text in the spoken language, and khmer_text translated into natural conversational Khmer.",
-    "Keep segments aligned to the full spoken line and natural pauses. Make the Khmer concise and speakable, with a spoken duration close to the original; preserve meaning, names, and speaker intent without adding explanations, repetition, or details. Do not invent, omit, or merge dialogue from distinct speakers.",
+    `Transcribe all audible speech, spoken in any language, in audio chunk ${chunkIndex + 1} of ${chunkCount}. Detect each source language automatically.`,
+    "Return only a JSON array. For every spoken line include a stable integer id, start and end times in seconds relative to the beginning of this chunk, original_text in its source language, and khmer_text translated into Khmer only.",
+    "Use simple, common conversational Khmer with short, natural phrasing that is easy to understand and listen to. Choose the shortest wording that preserves the essential meaning, names, important facts, and speaker intent. Remove fillers, redundant repetitions, and nonessential details; do not add explanations, invent information, omit essential dialogue, or merge distinct speakers. Keep timestamps aligned to the original speech and natural pauses.",
   ].join(" ");
 
   const models = [...new Set([defaultModel, ...fallbackModels])];
@@ -301,7 +301,7 @@ export async function shortenKhmerLine(
   );
   const prompt = [
     "Rewrite the Khmer translation of one spoken line to be concise enough to speak naturally within the given time.",
-    "Keep the core meaning, names, essential numbers, and speaker intent. Remove secondary details and unnecessary words; do not add explanations or repetition.",
+    "Use simple, common conversational Khmer and short phrasing that is easy to understand and listen to. Keep the core meaning, names, essential numbers, and speaker intent. Remove secondary details and unnecessary words; do not add explanations or repetition.",
     "The current version was measured by TTS and is too long. Aim for the requested duration, not a full literal translation.",
     "Return only a JSON object with one property named khmer_text. The value must contain only the revised Khmer line.",
     `Current measured TTS duration: ${currentVoiceDuration.toFixed(2)} seconds.`,

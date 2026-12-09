@@ -82,6 +82,7 @@ function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const blurStartRef = useRef<{ x: number; y: number } | null>(null);
+  const segmentTabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const selectionToken = useRef(0);
   const wakePromise = useRef<Promise<ServiceState[]> | null>(null);
   const extractionBusy = useRef(false);
@@ -103,6 +104,7 @@ function App() {
   const [previewTime, setPreviewTime] = useState(0);
   const [originalVolume, setOriginalVolume] = useState(0);
   const [segments, setSegments] = useState<DubSegment[]>([]);
+  const [selectedSegmentIndex, setSelectedSegmentIndex] = useState(0);
   const [clips, setClips] = useState<Array<VoiceClip | null>>([]);
   const [services, setServices] = useState<ServiceState[]>([]);
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -188,6 +190,7 @@ function App() {
     setSelectingBlurRegion(blurOriginalSubtitles);
     setAudio(null);
     setSegments([]);
+    setSelectedSegmentIndex(0);
     setClips([]);
     setOutputUrl("");
     setStage("extract");
@@ -451,40 +454,55 @@ function App() {
         );
       }
 
-      for (const index of tooLongIndexes) {
-        const segment = fit.segments[index];
-        const clip = fittedClips[index];
-        if (!clip) continue;
-        const slotDuration = segment.end - segment.start;
-        addLog(
-          `បន្ទាត់ ${segment.id} វែងជាងពេលទំនេរ។ កំពុងកាត់ឃ្លាខ្មែរ និងបង្កើតសំឡេងឡើងវិញ…`,
-          "info",
-        );
-        const shortenedText = await shortenKhmerLine(
-          segment,
-          clip.duration,
-          slotDuration * maxPlaybackRate * 0.9,
-          keys,
-          (message) => addLog(message, "warning"),
-        );
-        if (shortenedText === segment.khmer_text) {
-          throw new Error(
-            `Gemini did not shorten Khmer line ${segment.id}. Edit the text manually and export again.`,
-          );
+      let nextIndex = 0;
+      let firstError: Error | null = null;
+      const shortenWorker = async () => {
+        while (!firstError) {
+          const next = nextIndex++;
+          if (next >= tooLongIndexes.length) return;
+          const index = tooLongIndexes[next];
+          const segment = fit.segments[index];
+          const clip = fittedClips[index];
+          if (!clip) continue;
+          const slotDuration = segment.end - segment.start;
+          try {
+            addLog(
+              `បន្ទាត់ ${segment.id} វែងជាងពេលទំនេរ។ កំពុងកាត់ឃ្លាខ្មែរ និងបង្កើតសំឡេងឡើងវិញ…`,
+              "info",
+            );
+            const shortenedText = await shortenKhmerLine(
+              segment,
+              clip.duration,
+              slotDuration * maxPlaybackRate * 0.9,
+              keys,
+              (message) => addLog(message, "warning"),
+            );
+            if (shortenedText === segment.khmer_text) {
+              throw new Error(
+                `Gemini did not shorten Khmer line ${segment.id}. Edit the text manually and export again.`,
+              );
+            }
+            fittedSegments[index] = { ...fittedSegments[index], khmer_text: shortenedText };
+            fittedClips[index] = await synthesizeKhmerLine(
+              fittedSegments[index],
+              ttsUrls,
+              voice,
+              (_url, message) => {
+                if (message !== "Voice generated") addLog(`Steav server: ${message}`, "warning");
+              },
+            );
+          } catch (error) {
+            firstError = error instanceof Error ? error : new Error(String(error));
+          }
         }
-        fittedSegments[index] = { ...fittedSegments[index], khmer_text: shortenedText };
-        fittedClips[index] = await synthesizeKhmerLine(
-          fittedSegments[index],
-          ttsUrls,
-          voice,
-          (_url, message) => {
-            if (message !== "Voice generated") addLog(`Steav server: ${message}`, "warning");
-          },
-        );
-        setSegments([...fittedSegments]);
-        setClips([...fittedClips]);
-        fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
-      }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(3, tooLongIndexes.length) }, shortenWorker),
+      );
+      if (firstError) throw firstError;
+      setSegments([...fittedSegments]);
+      setClips([...fittedClips]);
+      fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
     }
 
     fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
@@ -620,6 +638,7 @@ function App() {
   const activeSubtitle = autoSubtitles
     ? segments.find((segment) => previewTime >= segment.start && previewTime <= segment.end)
     : undefined;
+  const activeSegmentIndex = Math.min(selectedSegmentIndex, Math.max(segments.length - 1, 0));
 
   return (
     <div className="studio-shell">
@@ -837,38 +856,89 @@ function App() {
             </div>
             {segments.length ? (
               <div className="segment-list">
-                {segments.map((segment, index) => (
-                  <article className="segment-row" key={`${segment.id}-${index}`}>
-                    <div className="segment-meta">
-                      <span className="segment-index">{String(index + 1).padStart(2, "0")}</span>
-                      <span className="time-fields">
-                        <label><Clock3 size={12} /><input type="number" min="0" step="0.1" value={segment.start.toFixed(1)} onChange={(event) => updateSegment(index, "start", event.currentTarget.value)} aria-label={`Line ${index + 1} start time`} /></label>
-                        <span>→</span>
-                        <label><input type="number" min="0" step="0.1" value={segment.end.toFixed(1)} onChange={(event) => updateSegment(index, "end", event.currentTarget.value)} aria-label={`Line ${index + 1} end time`} /></label>
-                      </span>
-                      <span className="speaker-name">{voiceNames[voice]}</span>
-                    </div>
-                    <p className="original-line">{segment.original_text}</p>
-                    <textarea
-                      className="khmer-edit"
-                      value={segment.khmer_text}
-                      rows={2}
-                      onChange={(event) => updateSegment(index, "khmer_text", event.currentTarget.value)}
-                      aria-label={`Khmer translation for line ${index + 1}`}
-                    />
-                    <div className="segment-actions">
-                      <span className={clips[index] ? "clip-ready" : "clip-missing"}>
-                        {clips[index] ? <Check size={12} /> : <CircleAlert size={12} />}
-                        {clips[index] ? `${clips[index]?.duration.toFixed(1)}s voice` : "No voice clip"}
-                      </span>
-                      <button className="secondary-button" onClick={() => void playLine(clips[index] || null)} disabled={!clips[index]}><AudioLines size={14} /> ស្តាប់</button>
-                      <button className="secondary-button regen-button" onClick={() => void regenerateLine(index)} disabled={processing || regenerating !== null || !segment.khmer_text.trim()}>
-                        {regenerating === index ? <LoaderCircle className="spin" size={14} /> : <RefreshCw size={14} />}
-                        បង្កើតបន្ទាត់នេះឡើងវិញ
+                <div className="segment-tabs" role="tablist" aria-label="Subtitle lines">
+                  {segments.map((segment, index) => {
+                    const selected = index === activeSegmentIndex;
+                    const tabId = `segment-tab-${segment.id}-${index}`;
+                    const panelId = `segment-panel-${segment.id}-${index}`;
+                    return (
+                      <button
+                        key={tabId}
+                        ref={(element) => { segmentTabRefs.current[index] = element; }}
+                        id={tabId}
+                        className={`segment-tab ${selected ? "is-selected" : ""}`}
+                        type="button"
+                        role="tab"
+                        aria-label={`Line ${index + 1}`}
+                        aria-selected={selected}
+                        aria-controls={panelId}
+                        tabIndex={selected ? 0 : -1}
+                        onClick={() => setSelectedSegmentIndex(index)}
+                        onKeyDown={(event) => {
+                          let nextIndex: number | null = null;
+                          if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+                            nextIndex = (index + 1) % segments.length;
+                          } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+                            nextIndex = (index - 1 + segments.length) % segments.length;
+                          } else if (event.key === "Home") {
+                            nextIndex = 0;
+                          } else if (event.key === "End") {
+                            nextIndex = segments.length - 1;
+                          }
+                          if (nextIndex !== null) {
+                            event.preventDefault();
+                            setSelectedSegmentIndex(nextIndex);
+                            segmentTabRefs.current[nextIndex]?.focus();
+                          }
+                        }}
+                      >
+                        {String(index + 1).padStart(2, "0")}
                       </button>
-                    </div>
-                  </article>
-                ))}
+                    );
+                  })}
+                </div>
+                {segments.map((segment, index) => {
+                  if (index !== activeSegmentIndex) return null;
+                  return (
+                    <article
+                      className="segment-row"
+                      key={`${segment.id}-${index}`}
+                      id={`segment-panel-${segment.id}-${index}`}
+                      role="tabpanel"
+                      aria-labelledby={`segment-tab-${segment.id}-${index}`}
+                      tabIndex={0}
+                    >
+                      <div className="segment-meta">
+                        <span className="segment-index">{String(index + 1).padStart(2, "0")}</span>
+                        <span className="time-fields">
+                          <label><Clock3 size={12} /><input type="number" min="0" step="0.1" value={segment.start.toFixed(1)} onChange={(event) => updateSegment(index, "start", event.currentTarget.value)} aria-label={`Line ${index + 1} start time`} /></label>
+                          <span>→</span>
+                          <label><input type="number" min="0" step="0.1" value={segment.end.toFixed(1)} onChange={(event) => updateSegment(index, "end", event.currentTarget.value)} aria-label={`Line ${index + 1} end time`} /></label>
+                        </span>
+                        <span className="speaker-name">{voiceNames[voice]}</span>
+                      </div>
+                      <p className="original-line">{segment.original_text}</p>
+                      <textarea
+                        className="khmer-edit"
+                        value={segment.khmer_text}
+                        rows={2}
+                        onChange={(event) => updateSegment(index, "khmer_text", event.currentTarget.value)}
+                        aria-label={`Khmer translation for line ${index + 1}`}
+                      />
+                      <div className="segment-actions">
+                        <span className={clips[index] ? "clip-ready" : "clip-missing"}>
+                          {clips[index] ? <Check size={12} /> : <CircleAlert size={12} />}
+                          {clips[index] ? `${clips[index]?.duration.toFixed(1)}s voice` : "No voice clip"}
+                        </span>
+                        <button className="secondary-button" onClick={() => void playLine(clips[index] || null)} disabled={!clips[index]}><AudioLines size={14} /> ស្តាប់</button>
+                        <button className="secondary-button regen-button" onClick={() => void regenerateLine(index)} disabled={processing || regenerating !== null || !segment.khmer_text.trim()}>
+                          {regenerating === index ? <LoaderCircle className="spin" size={14} /> : <RefreshCw size={14} />}
+                          បង្កើតបន្ទាត់នេះឡើងវិញ
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             ) : (
               <div className="editor-empty">

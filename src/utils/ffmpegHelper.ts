@@ -267,10 +267,15 @@ export async function exportDubbedVideo(
       args.push("-loop", "1", "-framerate", "1", "-t", videoDuration.toFixed(3), "-i", path);
     }
 
-    const filterParts = [
-      `[0:a:0]volume=${Math.max(0, Math.min(1, originalVolume)).toFixed(2)},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[original]`,
-    ];
-    const mixInputs = ["[original]"];
+    const normalizedOriginalVolume = Math.max(0, Math.min(1, originalVolume));
+    const filterParts: string[] = [];
+    const mixInputs: string[] = [];
+    if (normalizedOriginalVolume > 0) {
+      filterParts.push(
+        `[0:a:0]volume=${normalizedOriginalVolume.toFixed(2)},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[original]`,
+      );
+      mixInputs.push("[original]");
+    }
     for (let index = 0; index < segments.length; index += 1) {
       const segment = segments[index];
       const clip = clips[index];
