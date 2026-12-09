@@ -292,6 +292,12 @@ function App() {
     preview.currentTime = Math.max(0, Math.min(segment.start, duration));
   };
 
+  const selectSegment = (index: number) => {
+    setSelectedSegmentIndex(index);
+    const segment = segments[index];
+    if (segment) seekPreviewTo(segment);
+  };
+
   const updateBlurRegionFromPointer = (
     event: ReactPointerEvent<HTMLDivElement>,
   ): NormalizedRegion | null => {
@@ -419,7 +425,6 @@ function App() {
               addLog(`Fallback ${translated[index].id} → Steav server: ${message}`, "warning");
             }
           });
-          seekPreviewTo(translated[index]);
           done += 1;
           setProgress(54 + Math.round((done / translated.length) * 28));
           addLog(`បានបង្កើតសំឡេង ${done}/${translated.length} បន្ទាត់។`, "success");
@@ -429,7 +434,7 @@ function App() {
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(3, translated.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(2, translated.length) }, worker));
     if (firstError) throw firstError;
     return result;
   };
@@ -523,7 +528,7 @@ function App() {
         }
       };
       await Promise.all(
-        Array.from({ length: Math.min(3, tooLongIndexes.length) }, shortenWorker),
+        Array.from({ length: Math.min(2, tooLongIndexes.length) }, shortenWorker),
       );
       if (firstError) throw firstError;
       setSegments([...fittedSegments]);
@@ -900,7 +905,7 @@ function App() {
                         aria-selected={selected}
                         aria-controls={panelId}
                         tabIndex={selected ? 0 : -1}
-                        onClick={() => setSelectedSegmentIndex(index)}
+                        onClick={() => selectSegment(index)}
                         onKeyDown={(event) => {
                           let nextIndex: number | null = null;
                           if (event.key === "ArrowRight" || event.key === "ArrowDown") {
@@ -914,7 +919,7 @@ function App() {
                           }
                           if (nextIndex !== null) {
                             event.preventDefault();
-                            setSelectedSegmentIndex(nextIndex);
+                            selectSegment(nextIndex);
                             segmentTabRefs.current[nextIndex]?.focus();
                           }
                         }}
