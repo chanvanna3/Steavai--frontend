@@ -19,6 +19,7 @@ import {
   Radio,
   RefreshCw,
   ShieldCheck,
+  Send,
   Sparkles,
   Trash2,
   Upload,
@@ -1182,7 +1183,19 @@ function App() {
       </main>
       <footer className="studio-footer">
         <span><span className="footer-led" /> READY TO CREATE</span>
-        <span>$TEAV AI <span className="footer-separator">/</span> v1.0</span>
+        <div className="footer-meta">
+          <a
+            className="admin-link"
+            href="http://t.me/babyhena"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Contact Admin @babyhena on Telegram"
+          >
+            <Send size={12} aria-hidden="true" />
+            <span>Admin @babyhena</span>
+          </a>
+          <span>$TEAV AI <span className="footer-separator">/</span> v1.0</span>
+        </div>
       </footer>
     </div>
   );
