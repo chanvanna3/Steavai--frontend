@@ -824,7 +824,7 @@ function App() {
             <div className="pipeline-actions">
               <button className="primary-button" onClick={() => void runDub()} disabled={!file || !audio || preparing || processing}>
                 {processing ? <LoaderCircle className="spin" size={17} /> : <Waves size={17} />}
-                {processing ? "កំពុងដំណើរការ…" : "បញ្ចូលសំឡេងជាខ្មែរ"}
+                {processing ? `កំពុងដំណើរការ… ${progress}%` : "បញ្ចូលសំឡេងជាខ្មែរ"}
               </button>
               <label className="voice-select">
                 <Mic2 size={16} />

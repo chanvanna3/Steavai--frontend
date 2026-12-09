@@ -291,7 +291,7 @@ export async function exportDubbedVideo(
       mixInputs.push(`[${label}]`);
     }
     filterParts.push(
-      `${mixInputs.join("")}amix=inputs=${mixInputs.length}:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.95,apad[mixed]`,
+      `${mixInputs.join("")}amix=inputs=${mixInputs.length}:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.95,apad=whole_dur=${videoDuration.toFixed(3)}[mixed]`,
     );
 
     let videoLabel = "0:v:0";
@@ -326,6 +326,8 @@ export async function exportDubbedVideo(
     }
 
     args.push(
+      "-filter_complex_threads",
+      "1",
       "-filter_complex",
       filterParts.join(";"),
       "-map",
@@ -341,7 +343,6 @@ export async function exportDubbedVideo(
       "192k",
       "-movflags",
       "+faststart",
-      "-shortest",
       "-t",
       videoDuration.toFixed(3),
       outputPath,
