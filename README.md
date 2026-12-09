@@ -42,7 +42,10 @@ The Gemini API key is entered in the app and stored in that browser's local
 storage. Do not put it in Vercel environment variables. Remove previously saved
 TTS URLs in the app's settings if they are no longer needed. If a generated
 Khmer voice line cannot fit its available time, the app uses Gemini to shorten
-that translation and regenerate the line.
+that translation and regenerate the line. Translation receives each subtitle
+line's available duration. Remaining overlong clips borrow adjacent silence
+when possible, then use chained FFmpeg `atempo` filters to fit without
+overlapping the next line.
 
 The Steav ai Server panel keeps Free1 locked, lets you check its `/health`
 endpoint, and supports adding/removing custom server URLs. The built-in service

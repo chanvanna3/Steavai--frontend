@@ -46,10 +46,10 @@ import {
   builtInTtsUrl,
 } from "./utils/settings";
 import {
-  fallbackPlaybackRate,
   fitVoiceClipsIntoGaps,
   maxPlaybackRate,
 } from "./utils/timeline";
+import { calculateAtempoSpeedFactor } from "./utils/audioSpeed.js";
 import { synthesizeKhmerLine, wakeTtsServices } from "./utils/ttsService";
 
 type PipelineStage = "idle" | "extract" | "transcribe" | "voice" | "export" | "done" | "error";
@@ -448,8 +448,8 @@ function App() {
   ) => {
     let fittedSegments = translated.map((segment) => ({ ...segment }));
     const fittedClips = [...generatedClips];
-    let exportPlaybackRate = maxPlaybackRate;
     let fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
+    const unshortenableIndexes = new Set<number>();
 
     for (let attempt = 0; attempt <= maxShortenAttempts; attempt += 1) {
       const tooLongIndexes = fit.segments.flatMap((segment, index) => {
@@ -460,40 +460,27 @@ function App() {
           : [];
       });
       if (!tooLongIndexes.length) break;
-      if (attempt === maxShortenAttempts) {
-        const cannotFitIndexes = tooLongIndexes.filter((index) => {
-          const clip = fittedClips[index];
-          const slotDuration = fit.segments[index].end - fit.segments[index].start;
-          return clip && clip.duration / slotDuration > fallbackPlaybackRate + 0.01;
-        });
-        if (!cannotFitIndexes.length) {
-          exportPlaybackRate = fallbackPlaybackRate;
+      const shorteningIndexes = tooLongIndexes.filter(
+        (index) => !unshortenableIndexes.has(index),
+      );
+      if (attempt === maxShortenAttempts || !shorteningIndexes.length) {
+        fit = fitVoiceClipsIntoGaps(fit.segments, fittedClips, duration, 1);
+        fittedSegments = fit.segments;
+        if (fit.adjustedLineIds.length) {
           addLog(
-            `បន្ទាត់ ${tooLongIndexes.map((index) => fit.segments[index].id).join(", ")} នៅវែងបន្តិច។ កំពុងបង្កើនល្បឿនសំឡេងបន្តិច ដើម្បីឲ្យ export បាន។`,
-            "warning",
+            `បានខ្ចីចន្លោះស្ងាត់សម្រាប់បន្ទាត់ ${fit.adjustedLineIds.join(", ")} ដោយមិនជាន់សំឡេងបន្ទាប់។`,
+            "info",
           );
-          break;
         }
-        const details = cannotFitIndexes.map((index) => {
-          const segment = fit.segments[index];
-          const clip = fittedClips[index];
-          const slotDuration = segment.end - segment.start;
-          return clip
-            ? `line ${segment.id} (${clip.duration.toFixed(1)}s voice / ${slotDuration.toFixed(1)}s available)`
-            : `line ${segment.id}`;
-        }).join(", ");
-        throw new Error(
-          `Could not fit voice line(s) after ${maxShortenAttempts} shortening attempts: ${details}. Edit the Khmer text or adjust the line timing, then export again.`,
-        );
+        break;
       }
 
       let nextIndex = 0;
-      let firstError: Error | null = null;
       const shortenWorker = async () => {
-        while (!firstError) {
+        while (true) {
           const next = nextIndex++;
-          if (next >= tooLongIndexes.length) return;
-          const index = tooLongIndexes[next];
+          if (next >= shorteningIndexes.length) return;
+          const index = shorteningIndexes[next];
           const segment = fit.segments[index];
           const clip = fittedClips[index];
           if (!clip) continue;
@@ -506,7 +493,8 @@ function App() {
             const shortenedText = await shortenKhmerLine(
               segment,
               clip.duration,
-              slotDuration * maxPlaybackRate * Math.max(0.55, 0.82 - attempt * 0.08),
+              slotDuration,
+              slotDuration * Math.max(0.55, 0.9 - attempt * 0.08),
               keys,
               (message) => addLog(message, "warning"),
             );
@@ -515,30 +503,48 @@ function App() {
                 `Gemini did not shorten Khmer line ${segment.id}. Edit the text manually and export again.`,
               );
             }
-            fittedSegments[index] = { ...fittedSegments[index], khmer_text: shortenedText };
-            fittedClips[index] = await synthesizeKhmerLine(
-              fittedSegments[index],
+            const shortenedSegment = { ...fittedSegments[index], khmer_text: shortenedText };
+            const shortenedClip = await synthesizeKhmerLine(
+              shortenedSegment,
               ttsUrls,
               voice,
               (_url, message) => {
                 if (message !== "Voice generated") addLog(`Steav server: ${message}`, "warning");
               },
             );
+            fittedSegments[index] = shortenedSegment;
+            fittedClips[index] = shortenedClip;
           } catch (error) {
-            firstError = error instanceof Error ? error : new Error(String(error));
+            unshortenableIndexes.add(index);
+            addLog(
+              `មិនអាចកាត់បន្ទាត់ ${segment.id} បន្ថែមបានទេ (${hideServerUrls(errorText(error))})។ នឹងរក្សាសំឡេងបច្ចុប្បន្ន ហើយកែពេលវេលា/ល្បឿនដោយស្វ័យប្រវត្តិ។`,
+              "warning",
+            );
           }
         }
       };
       await Promise.all(
-        Array.from({ length: Math.min(2, tooLongIndexes.length) }, shortenWorker),
+        Array.from({ length: Math.min(2, shorteningIndexes.length) }, shortenWorker),
       );
-      if (firstError) throw firstError;
       setSegments([...fittedSegments]);
       setClips([...fittedClips]);
       fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
     }
 
     fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
+    for (let index = 0; index < fit.segments.length; index += 1) {
+      const clip = fittedClips[index];
+      if (!clip) continue;
+      const segment = fit.segments[index];
+      const slotDuration = segment.end - segment.start;
+      const speedFactor = calculateAtempoSpeedFactor(clip.duration, slotDuration);
+      if (speedFactor > 1.01) {
+        addLog(
+          `Line ${segment.id} auto-sped up by ${speedFactor.toFixed(2)}x to fit ${slotDuration.toFixed(1)}s slot.`,
+          speedFactor > maxPlaybackRate + 0.01 ? "warning" : "info",
+        );
+      }
+    }
     if (fit.adjustedLineIds.length) {
       setSegments(fit.segments);
       addLog(
@@ -577,7 +583,6 @@ function App() {
       blurOriginalSubtitles ? blurRegion : null,
       subtitleOverlays,
       (fraction) => setProgress(84 + Math.round(fraction * 15)),
-      exportPlaybackRate,
     );
     const nextUrl = URL.createObjectURL(result);
     setOutputUrl(nextUrl);

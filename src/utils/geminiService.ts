@@ -12,7 +12,7 @@ const fallbackModels = ["gemini-3.5-flash-lite", "gemini-3.6-flash"];
 const maxOverloadRetries = 2;
 const overlapSeconds = 1.5;
 
-const responseSchema: Schema = {
+const transcriptionSchema: Schema = {
   type: SchemaType.ARRAY,
   items: {
     type: SchemaType.OBJECT,
@@ -21,9 +21,20 @@ const responseSchema: Schema = {
       start: { type: SchemaType.NUMBER },
       end: { type: SchemaType.NUMBER },
       original_text: { type: SchemaType.STRING },
+    },
+    required: ["id", "start", "end", "original_text"],
+  },
+};
+
+const chunkTranslationSchema: Schema = {
+  type: SchemaType.ARRAY,
+  items: {
+    type: SchemaType.OBJECT,
+    properties: {
+      id: { type: SchemaType.INTEGER },
       khmer_text: { type: SchemaType.STRING },
     },
-    required: ["id", "start", "end", "original_text", "khmer_text"],
+    required: ["id", "khmer_text"],
   },
 };
 
@@ -78,7 +89,7 @@ function base64FromBlob(blob: Blob): Promise<string> {
 function getModel(
   apiKey: string,
   modelName: string,
-  schema: Schema = responseSchema,
+  schema: Schema = transcriptionSchema,
 ): GenerativeModel {
   const client = new GoogleGenerativeAI(apiKey);
   return client.getGenerativeModel({
@@ -90,20 +101,19 @@ function getModel(
   });
 }
 
-async function generateForChunk(
-  chunk: Blob,
+type GeminiInputPart =
+  | { text: string }
+  | { inlineData: { mimeType: string; data: string } };
+
+type TranscribedSegment = Pick<DubSegment, "id" | "start" | "end" | "original_text">;
+
+async function generateWithFallback(
   keys: string[],
-  chunkIndex: number,
-  chunkCount: number,
+  content: GeminiInputPart[],
+  schema: Schema,
+  taskName: string,
   onStatus?: (message: string) => void,
 ): Promise<unknown> {
-  const encodedAudio = await base64FromBlob(chunk);
-  const prompt = [
-    `Transcribe all audible speech, spoken in any language, in audio chunk ${chunkIndex + 1} of ${chunkCount}. Detect each source language automatically.`,
-    "Return only a JSON array. For every spoken line include a stable integer id, start and end times in seconds relative to the beginning of this chunk, original_text in its source language, and khmer_text translated into Khmer only.",
-    "Use simple, common conversational Khmer with short, natural phrasing that is easy to understand and listen to. Choose the shortest wording that preserves the essential meaning, names, important facts, and speaker intent. Remove fillers, redundant repetitions, and nonessential details; do not add explanations, invent information, omit essential dialogue, or merge distinct speakers. Keep timestamps aligned to the original speech and natural pauses.",
-  ].join(" ");
-
   const models = [...new Set([defaultModel, ...fallbackModels])];
   let lastError: unknown;
   for (const key of keys) {
@@ -113,11 +123,7 @@ async function generateForChunk(
       const modelName = models[modelIndex];
       for (let attempt = 0; ; attempt += 1) {
         try {
-          const model = getModel(key, modelName);
-          const result = await model.generateContent([
-            { inlineData: { mimeType: "audio/mpeg", data: encodedAudio } },
-            { text: prompt },
-          ]);
+          const result = await getModel(key, modelName, schema).generateContent(content);
           return JSON.parse(result.response.text()) as unknown;
         } catch (error) {
           lastError = error;
@@ -162,18 +168,43 @@ async function generateForChunk(
     if (keyRateLimited || tryNextKey) continue;
   }
 
+  const status = apiErrorStatus(lastError);
   const details = lastError instanceof Error ? lastError.message : String(lastError);
-  if (apiErrorStatus(lastError) === 503) {
+  if (status === 503) {
     throw new Error(
-      `Gemini កំពុងរវល់លើម៉ូដែលដែលបានសាក (${models.join(", ")}). កម្មវិធីបាន retry និងប្ដូរម៉ូដែលរួចហើយ។ សូមរង់ចាំពីរបីនាទី រួចសាកម្ដងទៀត។ API key មិនត្រូវបានបដិសេធទេ. ${details}`,
+      `Gemini កំពុងរវល់លើម៉ូដែលដែលបានសាក (${models.join(", ")}). សូមរង់ចាំពីរបីនាទី រួចសាកម្ដងទៀត។ ${details}`,
     );
   }
   throw new Error(
-    `Gemini transcription failed after trying ${keys.length} API key(s). ${
-      apiErrorStatus(lastError) === 429
-        ? "All configured keys are rate-limited."
-        : details
+    `Gemini ${taskName} failed after trying ${keys.length} API key(s). ${
+      status === 429 ? "All configured keys are rate-limited." : details
     }`,
+  );
+}
+
+async function generateForChunk(
+  chunk: Blob,
+  keys: string[],
+  chunkIndex: number,
+  chunkCount: number,
+  onStatus?: (message: string) => void,
+): Promise<unknown> {
+  const encodedAudio = await base64FromBlob(chunk);
+  const prompt = [
+    `Transcribe all audible speech, spoken in any language, in audio chunk ${chunkIndex + 1} of ${chunkCount}. Detect each source language automatically.`,
+    "Return only a JSON array. For every spoken line include a stable integer id, start and end times in seconds relative to the beginning of this chunk, and original_text in its source language. Do not translate the text in this step.",
+    "Keep timestamps aligned to the original speech and natural pauses. Do not invent information or merge distinct speakers.",
+  ].join(" ");
+
+  return generateWithFallback(
+    keys,
+    [
+      { inlineData: { mimeType: "audio/mpeg", data: encodedAudio } },
+      { text: prompt },
+    ],
+    transcriptionSchema,
+    "transcription",
+    onStatus,
   );
 }
 
@@ -181,7 +212,7 @@ function parseChunkSegments(
   result: unknown,
   offset: number,
   duration: number,
-): DubSegment[] {
+): TranscribedSegment[] {
   if (!Array.isArray(result)) {
     throw new Error("Gemini returned an invalid response: expected a JSON array.");
   }
@@ -191,15 +222,13 @@ function parseChunkSegments(
     const start = Number(item.start);
     const end = Number(item.end);
     const original = typeof item.original_text === "string" ? item.original_text.trim() : "";
-    const khmer = typeof item.khmer_text === "string" ? item.khmer_text.trim() : "";
     if (
       !Number.isFinite(start) ||
       !Number.isFinite(end) ||
       start < 0 ||
       end <= start ||
       start > duration ||
-      !original ||
-      !khmer
+      !original
     ) {
       return [];
     }
@@ -208,8 +237,53 @@ function parseChunkSegments(
       start: offset + start,
       end: offset + Math.min(duration, end),
       original_text: original,
-      khmer_text: khmer,
     }];
+  });
+}
+
+async function translateChunkSegments(
+  segments: TranscribedSegment[],
+  keys: string[],
+  onStatus?: (message: string) => void,
+): Promise<DubSegment[]> {
+  if (!segments.length) return [];
+  const lines = segments.map((segment, index) => ({
+    id: index + 1,
+    available_duration: Number((segment.end - segment.start).toFixed(3)),
+    original_text: segment.original_text,
+  }));
+  const prompt = [
+    "Translate every supplied transcript line into concise, natural spoken Khmer.",
+    "Each line includes its available_duration in seconds. Make its Khmer translation fit within that duration, targeting approximately 3-4 Khmer syllables per second. Remove filler words while keeping the core meaning, names, important facts, and speaker intent.",
+    "Do not add explanations, invent information, or omit essential meaning. Return only a JSON array with one object per input line, preserving its id and providing khmer_text.",
+    JSON.stringify(lines),
+  ].join("\n");
+  const result = await generateWithFallback(
+    keys,
+    [{ text: prompt }],
+    chunkTranslationSchema,
+    "translation",
+    onStatus,
+  );
+  if (!Array.isArray(result)) {
+    throw new Error("Gemini returned an invalid response: expected translated Khmer lines.");
+  }
+
+  const translated = new Map<number, string>();
+  for (const entry of result) {
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Record<string, unknown>;
+    const id = Number(item.id);
+    const text = typeof item.khmer_text === "string" ? item.khmer_text.trim() : "";
+    if (Number.isInteger(id) && text) translated.set(id, text);
+  }
+
+  return segments.map((segment, index) => {
+    const khmerText = translated.get(index + 1);
+    if (!khmerText) {
+      throw new Error(`Gemini omitted the Khmer translation for line ${segment.id}.`);
+    }
+    return { ...segment, khmer_text: khmerText };
   });
 }
 
@@ -245,7 +319,8 @@ export async function transcribeAndTranslate(
           onStatus,
         );
         const chunkDuration = Math.min(90, totalDuration - chunk.offset);
-        results[index] = parseChunkSegments(result, chunk.offset, chunkDuration);
+        const transcribedSegments = parseChunkSegments(result, chunk.offset, chunkDuration);
+        results[index] = await translateChunkSegments(transcribedSegments, keys, onStatus);
         onProgress(index + 1, chunks.length);
       } catch (error) {
         firstError =
@@ -286,6 +361,7 @@ export async function transcribeAndTranslate(
 export async function shortenKhmerLine(
   segment: DubSegment,
   currentVoiceDuration: number,
+  availableDuration: number,
   targetDuration: number,
   apiKeys: string[],
   onStatus?: (message: string) => void,
@@ -295,6 +371,8 @@ export async function shortenKhmerLine(
   if (
     !Number.isFinite(currentVoiceDuration) ||
     currentVoiceDuration <= 0 ||
+    !Number.isFinite(availableDuration) ||
+    availableDuration <= 0 ||
     !Number.isFinite(targetDuration) ||
     targetDuration <= 0
   ) {
@@ -307,11 +385,12 @@ export async function shortenKhmerLine(
   );
   const prompt = [
     "Rewrite the Khmer translation of one spoken line to be concise enough to speak naturally within the given time.",
-    "Use simple, common conversational Khmer and short phrasing that is easy to understand and listen to. Keep the core meaning, names, essential numbers, and speaker intent. Remove secondary details and unnecessary words; do not add explanations or repetition.",
-    "The current version was measured by TTS and is too long. Aim for the requested duration, not a full literal translation. The rewrite must be distinctly shorter, not just a similarly long paraphrase; prioritize only the core meaning if needed.",
+    "Translate/shorten into concise, natural spoken Khmer that fits within the available duration (approximately 3-4 Khmer syllables per second). Remove filler words while keeping the core meaning, names, essential numbers, and speaker intent.",
+    "The current version was measured by TTS and is too long. Aim for the requested target duration, not a full literal translation. The rewrite must be distinctly shorter, not just a similarly long paraphrase; prioritize only the core meaning if needed.",
     "Return only a JSON object with one property named khmer_text. The value must contain only the revised Khmer line.",
     `Current measured TTS duration: ${currentVoiceDuration.toFixed(2)} seconds.`,
-    `Maximum target TTS duration: ${targetDuration.toFixed(2)} seconds (about ${targetLengthPercent}% of the current spoken length).`,
+    `Available subtitle duration: ${availableDuration.toFixed(2)} seconds.`,
+    `Requested maximum TTS duration: ${targetDuration.toFixed(2)} seconds (about ${targetLengthPercent}% of the current spoken length).`,
     `Original spoken line: ${JSON.stringify(segment.original_text)}`,
     `Current Khmer translation: ${JSON.stringify(segment.khmer_text)}`,
   ].join("\n");
