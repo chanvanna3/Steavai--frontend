@@ -84,8 +84,6 @@ button:disabled {
 .segment-actions,
 .clip-ready,
 .clip-missing,
-.log-heading h3,
-.live-tag,
 .privacy-note,
 .studio-footer,
 .preview-heading,
@@ -930,37 +928,12 @@ button:disabled {
   opacity: 0.62;
 }
 
-.log-heading h3 {
-  gap: 7px;
-}
-
-.log-heading h3 svg {
-  color: #78cdb5;
-}
-
-.live-tag {
-  gap: 6px;
-  color: #75c9b1;
-  font-size: 8px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-}
-
-.live-tag span,
 .footer-led {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: #54d6ad;
   box-shadow: 0 0 8px rgba(84, 214, 173, 0.6);
-}
-
-.log-list {
-  display: grid;
-  gap: 8px;
-  max-height: 285px;
-  overflow: auto;
-  padding: 3px 2px;
 }
 
 .log-entry {
@@ -994,6 +967,95 @@ button:disabled {
 
 .log-error p {
   color: #f28a92;
+}
+
+.activity-mini {
+  overflow: hidden;
+  margin-bottom: 9px;
+  border: 1px solid #20394c;
+  border-radius: 4px;
+  background: #081724;
+}
+
+.activity-mini summary {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content max-content;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 9px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.activity-mini summary::-webkit-details-marker {
+  display: none;
+}
+
+.activity-mini summary::after {
+  color: #79cdb7;
+  content: "+";
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.activity-mini[open] summary::after {
+  content: "-";
+}
+
+.activity-mini-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #8ed6c1;
+  font-size: 8px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.activity-mini-message {
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  color: #aeb4c3;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-mini-message.log-success {
+  color: #88d3ba;
+}
+
+.activity-mini-message.log-warning {
+  color: #dbc27d;
+}
+
+.activity-mini-message.log-error {
+  color: #f28a92;
+}
+
+.activity-mini-count {
+  color: #707b8d;
+  font-size: 8px;
+}
+
+.activity-mini-list {
+  display: grid;
+  gap: 6px;
+  max-height: 120px;
+  overflow: auto;
+  padding: 7px 9px;
+  border-top: 1px solid #183448;
+}
+
+.activity-mini-list .log-entry {
+  font-size: 8px;
+}
+
+.activity-mini-list .log-entry time {
+  font-size: 7px;
 }
 
 .log-empty {
@@ -1499,24 +1561,6 @@ button:disabled {
   min-height: 28px;
 }
 
-.log-card {
-  padding: 10px;
-  border-radius: 4px;
-}
-
-.log-list {
-  max-height: 150px;
-  min-height: 70px;
-  padding: 7px 2px;
-  border-top: 1px solid #183448;
-  background: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent 18px,
-    rgba(51, 112, 137, 0.08) 19px
-  );
-}
-
 @media (max-width: 1000px) {
   .studio-grid {
     grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
@@ -1715,11 +1759,6 @@ body {
 .workspace {
   grid-column: 1;
   grid-row: 1;
-}
-
-.log-card {
-  grid-column: 1;
-  grid-row: 2;
 }
 
 .workspace-heading {
@@ -1921,14 +1960,6 @@ body {
   background: rgba(22, 111, 92, 0.16);
 }
 
-.log-card {
-  padding: 13px;
-}
-
-.log-list {
-  max-height: 190px;
-}
-
 .privacy-note {
   border-color: rgba(54, 145, 141, 0.2);
   border-radius: 5px;
@@ -1967,8 +1998,7 @@ body {
   }
 
   .workspace,
-  .side-panel,
-  .log-card {
+  .side-panel {
     grid-column: 1;
   }
 
@@ -1978,10 +2008,6 @@ body {
 
   .side-panel {
     grid-row: 2;
-  }
-
-  .log-card {
-    grid-row: 3;
   }
 }
 

@@ -445,6 +445,7 @@ function App() {
       : stage === "export" || stage === "done"
         ? 2
         : -1;
+  const latestLog = logs[logs.length - 1];
 
   return (
     <div className="studio-shell">
@@ -581,6 +582,28 @@ function App() {
           </div>
 
           <section className="editor-card">
+            <details className="activity-mini">
+              <summary>
+                <span className="activity-mini-label"><Activity size={13} /> Activity & Logs</span>
+                <p
+                  className={`activity-mini-message ${latestLog ? `log-${latestLog.level}` : ""}`}
+                  title={latestLog?.message}
+                >
+                  {latestLog?.message || "Ready. Video and API keys stay in your browser."}
+                </p>
+                <span className="activity-mini-count">{logs.length}</span>
+              </summary>
+              <div className="activity-mini-list" aria-live="polite">
+                {logs.length ? logs.slice(-8).reverse().map((entry) => (
+                  <div className={`log-entry log-${entry.level}`} key={entry.id}>
+                    <time>{entry.time}</time>
+                    <p>{entry.message}</p>
+                  </div>
+                )) : (
+                  <div className="log-empty"><span className="prompt-mark">studio@local:~$</span><p>Ready. Video and API keys stay in your browser.</p></div>
+                )}
+              </div>
+            </details>
             <div className="section-heading">
               <div>
                 <p className="eyebrow">EDIT / 02</p>
@@ -722,22 +745,6 @@ function App() {
 
         </aside>
 
-        <section className="side-card log-card">
-          <div className="side-heading log-heading">
-            <div><p className="eyebrow">LIVE MONITOR / 04</p><h3><Activity size={17} /> Activity & Logs</h3></div>
-            <span className="live-tag"><span /> LIVE</span>
-          </div>
-          <div className="log-list" aria-live="polite">
-            {logs.length ? logs.slice().reverse().map((entry) => (
-              <div className={`log-entry log-${entry.level}`} key={entry.id}>
-                <time>{entry.time}</time>
-                <p>{entry.message}</p>
-              </div>
-            )) : (
-              <div className="log-empty"><span className="prompt-mark">studio@local:~$</span><p>Ready. Video and API keys stay in your browser.</p></div>
-            )}
-          </div>
-        </section>
       </main>
       <footer className="studio-footer">
         <span><span className="footer-led" /> READY TO CREATE</span>
