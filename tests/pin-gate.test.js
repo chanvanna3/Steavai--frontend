@@ -24,8 +24,24 @@ test("fails closed when server-side PIN configuration is missing", async () => {
   try {
     const response = await proxy(new Request("https://pin-test.example/"));
     assert.equal(response.status, 503);
+    assert.match(await response.text(), /SITE_PIN must be exactly six digits/);
   } finally {
     process.env.SITE_PIN = configuredPin;
+  }
+});
+
+test("trims whitespace around server-side environment values", async () => {
+  const configuredPin = process.env.SITE_PIN;
+  const configuredSecret = process.env.SITE_PIN_SESSION_SECRET;
+  process.env.SITE_PIN = ` ${configuredPin} `;
+  process.env.SITE_PIN_SESSION_SECRET = ` ${configuredSecret} `;
+
+  try {
+    const response = await proxy(pinRequest(configuredPin, "198.51.100.22"));
+    assert.equal(response.status, 303);
+  } finally {
+    process.env.SITE_PIN = configuredPin;
+    process.env.SITE_PIN_SESSION_SECRET = configuredSecret;
   }
 });
 

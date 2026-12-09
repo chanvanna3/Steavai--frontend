@@ -76,8 +76,8 @@ function accessPage(invalidPin = false) {
   });
 }
 
-function configurationError() {
-  return new Response("Site access is unavailable until PIN authentication is configured.", {
+function configurationError(issues) {
+  return new Response(`Site access is unavailable: ${issues.join("; ")}.`, {
     status: 503,
     headers: responseHeaders("text/plain; charset=utf-8"),
   });
@@ -200,11 +200,14 @@ export default async function proxy(request) {
     return next();
   }
 
-  const sitePin = process.env.SITE_PIN;
-  const sessionSecret = process.env.SITE_PIN_SESSION_SECRET;
-  if (!/^\d{6}$/.test(sitePin ?? "") || !sessionSecret || Buffer.byteLength(sessionSecret) < 32) {
-    return configurationError();
+  const sitePin = process.env.SITE_PIN?.trim() ?? "";
+  const sessionSecret = process.env.SITE_PIN_SESSION_SECRET?.trim() ?? "";
+  const configurationIssues = [];
+  if (!/^\d{6}$/.test(sitePin)) configurationIssues.push("SITE_PIN must be exactly six digits");
+  if (Buffer.byteLength(sessionSecret) < 32) {
+    configurationIssues.push("SITE_PIN_SESSION_SECRET must be at least 32 characters");
   }
+  if (configurationIssues.length) return configurationError(configurationIssues);
 
   if (url.pathname === accessPath) {
     if (request.method !== "POST") {
