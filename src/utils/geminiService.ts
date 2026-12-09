@@ -309,59 +309,82 @@ export async function shortenKhmerLine(
     `Original spoken line: ${JSON.stringify(segment.original_text)}`,
     `Current Khmer translation: ${JSON.stringify(segment.khmer_text)}`,
   ].join("\n");
+  const retryPrompt = [
+    prompt,
+    "Your previous response repeated the current Khmer translation without shortening it.",
+    "Rewrite it with fewer spoken words. Remove secondary details if needed, preserve only the core meaning, and do not copy the current line.",
+  ].join("\n");
+  const prompts = [prompt, retryPrompt];
   const models = [...new Set([defaultModel, ...fallbackModels])];
   let lastError: unknown;
 
   for (const key of keys) {
     let keyRateLimited = false;
-    let canTryNextKey = false;
+    let tryNextKey = false;
     for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
       const modelName = models[modelIndex];
-      try {
-        const result = await getModel(key, modelName, conciseTranslationSchema)
-          .generateContent([{ text: prompt }]);
-        const parsed: unknown = JSON.parse(result.response.text());
-        if (
-          !parsed ||
-          typeof parsed !== "object" ||
-          !("khmer_text" in parsed) ||
-          typeof parsed.khmer_text !== "string" ||
-          !parsed.khmer_text.trim()
-        ) {
-          throw new Error("Gemini returned an invalid shortened Khmer line.");
-        }
-        return parsed.khmer_text.trim();
-      } catch (error) {
-        lastError = error;
-        const status = apiErrorStatus(error);
-        if (status === 429) {
-          keyRateLimited = true;
-          break;
-        }
-
-        const message = error instanceof Error ? error.message : String(error);
-        const overloaded = [500, 502, 503, 504].includes(status);
-        const unavailableModel =
-          status === 404 ||
-          (status === 400 &&
-            /model[^.]*not found|model[^.]*not available|no longer available/i.test(message));
-        if (overloaded || unavailableModel) {
-          if (modelIndex < models.length - 1) {
-            onStatus?.(
-              `Gemini ${modelName} មិនទាន់អាចប្រើបាន។ កំពុងសាកម៉ូដែល ${models[modelIndex + 1]}…`,
-            );
-            continue;
+      let tryNextModel = false;
+      for (let promptIndex = 0; promptIndex < prompts.length; promptIndex += 1) {
+        try {
+          const result = await getModel(key, modelName, conciseTranslationSchema)
+            .generateContent([{ text: prompts[promptIndex] }]);
+          const parsed: unknown = JSON.parse(result.response.text());
+          if (
+            !parsed ||
+            typeof parsed !== "object" ||
+            !("khmer_text" in parsed) ||
+            typeof parsed.khmer_text !== "string" ||
+            !parsed.khmer_text.trim()
+          ) {
+            throw new Error("Gemini returned an invalid shortened Khmer line.");
           }
-          canTryNextKey = true;
-          break;
+          const shortenedText = parsed.khmer_text.trim();
+          if (normalizeText(shortenedText) === normalizeText(segment.khmer_text)) {
+            lastError = new Error("Gemini repeated the original Khmer line without shortening it.");
+            if (promptIndex < prompts.length - 1) {
+              onStatus?.("Gemini បានផ្តល់ឃ្លាដដែល។ កំពុងសាកសរសេរឲ្យខ្លីជាងមុន…");
+              continue;
+            }
+            tryNextModel = true;
+            if (modelIndex === models.length - 1) tryNextKey = true;
+            break;
+          }
+          return shortenedText;
+        } catch (error) {
+          lastError = error;
+          const status = apiErrorStatus(error);
+          if (status === 429) {
+            keyRateLimited = true;
+            break;
+          }
+
+          const message = error instanceof Error ? error.message : String(error);
+          const overloaded = [500, 502, 503, 504].includes(status);
+          const unavailableModel =
+            status === 404 ||
+            (status === 400 &&
+              /model[^.]*not found|model[^.]*not available|no longer available/i.test(message));
+          if (overloaded || unavailableModel) {
+            if (modelIndex < models.length - 1) {
+              onStatus?.(
+                `Gemini ${modelName} មិនទាន់អាចប្រើបាន។ កំពុងសាកម៉ូដែល ${models[modelIndex + 1]}…`,
+              );
+            } else {
+              tryNextKey = true;
+            }
+            tryNextModel = true;
+            break;
+          }
+          throw error;
         }
-        throw error;
       }
+      if (keyRateLimited || tryNextKey) break;
+      if (tryNextModel) continue;
     }
-    if (keyRateLimited || canTryNextKey) continue;
+    if (keyRateLimited || tryNextKey) continue;
     break;
   }
 
   const details = lastError instanceof Error ? lastError.message : String(lastError);
-  throw new Error(`Gemini could not shorten the Khmer line. ${details}`);
+  throw new Error(`Gemini could not provide a shorter Khmer line ${segment.id}. ${details}`);
 }
