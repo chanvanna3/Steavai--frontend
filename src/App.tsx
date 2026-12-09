@@ -46,6 +46,7 @@ import {
   builtInTtsUrl,
 } from "./utils/settings";
 import {
+  clampOverlappingTimestamps,
   fitVoiceClipsIntoGaps,
   maxPlaybackRate,
 } from "./utils/timeline";
@@ -446,8 +447,23 @@ function App() {
     translated: DubSegment[],
     generatedClips: Array<VoiceClip | null>,
   ) => {
+    const logOverlapAdjustments = (
+      adjustments: ReturnType<typeof clampOverlappingTimestamps>["adjustments"],
+    ) => {
+      for (const adjustment of adjustments) {
+        addLog(
+          adjustment.action === "clamped"
+            ? `Adjusted Line ${adjustment.lineId} end time to prevent overlap with Line ${adjustment.nextLineId}.`
+            : `Shifted Line ${adjustment.nextLineId} start time to preserve Line ${adjustment.lineId}'s minimum duration.`,
+          "warning",
+        );
+      }
+    };
     let fittedSegments = translated.map((segment) => ({ ...segment }));
     const fittedClips = [...generatedClips];
+    const initialTimeline = clampOverlappingTimestamps(fittedSegments, duration);
+    fittedSegments = initialTimeline.segments;
+    logOverlapAdjustments(initialTimeline.adjustments);
     let fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
     const unshortenableIndexes = new Set<number>();
 
@@ -532,6 +548,9 @@ function App() {
     }
 
     fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
+    const finalTimeline = clampOverlappingTimestamps(fit.segments, duration);
+    fit = { ...fit, segments: finalTimeline.segments };
+    logOverlapAdjustments(finalTimeline.adjustments);
     for (let index = 0; index < fit.segments.length; index += 1) {
       const clip = fittedClips[index];
       if (!clip) continue;

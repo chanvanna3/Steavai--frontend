@@ -39,3 +39,47 @@ export function fitVoiceClipsIntoGaps(
 
   return { segments: fitted, adjustedLineIds };
 }
+
+export function clampOverlappingTimestamps(
+  segments,
+  videoDuration,
+  minimumDuration = 0.3,
+  minimumGap = 0.05,
+) {
+  const fitted = segments.map((segment) => ({ ...segment }));
+  const ordered = fitted
+    .map((segment, index) => ({ segment, index }))
+    .sort((left, right) => left.segment.start - right.segment.start);
+  const adjustments = [];
+
+  for (let index = 0; index < ordered.length - 1; index += 1) {
+    const current = fitted[ordered[index].index];
+    const next = fitted[ordered[index + 1].index];
+    if (current.end <= next.start) continue;
+
+    const minEnd = current.start + minimumDuration;
+    const clampedEnd = next.start - minimumGap;
+    if (clampedEnd >= minEnd) {
+      current.end = clampedEnd;
+      adjustments.push({
+        lineId: current.id,
+        nextLineId: next.id,
+        action: "clamped",
+      });
+      continue;
+    }
+
+    current.end = minEnd;
+    const shiftedStart = current.end + minimumGap;
+    const shift = shiftedStart - next.start;
+    next.start = shiftedStart;
+    next.end = Math.min(next.end + shift, videoDuration);
+    adjustments.push({
+      lineId: current.id,
+      nextLineId: next.id,
+      action: "shifted-next",
+    });
+  }
+
+  return { segments: fitted, adjustments };
+}

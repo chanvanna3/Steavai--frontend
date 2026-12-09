@@ -1,5 +1,6 @@
 import type { DubSegment, VoiceClip } from "../types";
-export { fitVoiceClipsIntoGaps } from "./voiceFit.js";
+import { clampOverlappingTimestamps } from "./voiceFit.js";
+export { clampOverlappingTimestamps, fitVoiceClipsIntoGaps } from "./voiceFit.js";
 
 export const maxPlaybackRate = 1.5;
 
@@ -7,12 +8,16 @@ export function validateDubTimeline(
   segments: DubSegment[],
   clips: Array<VoiceClip | null>,
   videoDuration: number,
-): void {
+): DubSegment[] {
   if (!segments.length) throw new Error("Transcribe the video before exporting.");
   if (clips.length !== segments.length || clips.some((clip) => !clip)) {
     throw new Error("Generate audio for every Khmer line before exporting.");
   }
-  const ordered = [...segments].sort((a, b) => a.start - b.start);
+  const { segments: adjustedSegments } = clampOverlappingTimestamps(
+    segments,
+    videoDuration,
+  );
+  const ordered = [...adjustedSegments].sort((a, b) => a.start - b.start);
   for (let index = 0; index < ordered.length; index += 1) {
     const segment = ordered[index];
     if (
@@ -25,11 +30,6 @@ export function validateDubTimeline(
     ) {
       throw new Error(`Line ${segment.id} has invalid text or timestamps.`);
     }
-    const next = ordered[index + 1];
-    if (next && segment.end > next.start) {
-      throw new Error(
-        `Lines ${segment.id} and ${next.id} overlap. Adjust their timestamps so the generated voices do not speak over each other.`,
-      );
-    }
   }
+  return adjustedSegments;
 }

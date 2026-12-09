@@ -238,7 +238,7 @@ export async function exportDubbedVideo(
   subtitleOverlays: SubtitleOverlay[],
   onProgress?: ProgressHandler,
 ): Promise<Blob> {
-  validateDubTimeline(segments, clips, videoDuration);
+  const exportSegments = validateDubTimeline(segments, clips, videoDuration);
   const ff = await getFFmpeg();
   const token = crypto.randomUUID();
   const inputPath = `video-${token}.${safeExtension(video.name)}`;
@@ -250,14 +250,14 @@ export async function exportDubbedVideo(
   try {
     await ff.writeFile(inputPath, new Uint8Array(await video.arrayBuffer()));
     const args = ["-i", inputPath];
-    segments.forEach((_, index) => {
+    exportSegments.forEach((_, index) => {
       const clipPath = `voice-${token}-${index}.mp3`;
       clipPaths.push(clipPath);
       args.push("-i", clipPath);
     });
-    for (let index = 0; index < segments.length; index += 1) {
+    for (let index = 0; index < exportSegments.length; index += 1) {
       const clip = clips[index];
-      if (!clip) throw new Error(`Audio for line ${segments[index].id} is missing.`);
+      if (!clip) throw new Error(`Audio for line ${exportSegments[index].id} is missing.`);
       await ff.writeFile(clipPaths[index], new Uint8Array(await clip.blob.arrayBuffer()));
     }
 
@@ -277,8 +277,8 @@ export async function exportDubbedVideo(
       );
       mixInputs.push("[original]");
     }
-    for (let index = 0; index < segments.length; index += 1) {
-      const segment = segments[index];
+    for (let index = 0; index < exportSegments.length; index += 1) {
+      const segment = exportSegments[index];
       const clip = clips[index];
       if (!clip) throw new Error(`Audio for line ${segment.id} is missing.`);
       const slotDuration = segment.end - segment.start;
