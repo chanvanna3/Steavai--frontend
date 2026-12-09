@@ -15,6 +15,29 @@ the Render TTS service receives Khmer text and voice settings.
    public Render service roots separated by commas.
 5. Deploy. Redeploy after changing environment variables.
 
+## Protect the site with a shared PIN
+
+The Vercel Routing Middleware protects every page and static asset before Vercel
+serves it. The PIN is read only from server-side environment variables and is
+never included in the frontend bundle. If either variable is missing or
+invalid, the site fails closed and returns `503`.
+
+In the Vercel project, open **Settings → Environment Variables** and add:
+
+- `SITE_PIN`: the six-digit PIN.
+- `SITE_PIN_SESSION_SECRET`: a randomly generated secret with at least 32
+  characters. Generate one locally with
+  `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
+
+Do not prefix these variables with `VITE_`. Select the Production environment
+(and Preview too, if previews should also be protected), save, and redeploy.
+The successful login is stored in a signed, HTTP-only cookie for 12 hours.
+Five incorrect attempts from an address are temporarily rate-limited per
+middleware instance; Vercel Firewall rate limits can provide shared enforcement.
+
+The regular Vite dev server does not run Vercel Routing Middleware. Use
+`vercel dev` to test the protected request flow locally.
+
 The Gemini API key is entered in the app and stored in that browser's local
 storage. Do not put it in Vercel environment variables. Remove previously saved
 TTS URLs in the app's settings if they are no longer needed. If a generated
