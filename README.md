@@ -11,7 +11,7 @@ the Render TTS service receives Khmer text and voice settings.
 3. Use the Vite defaults, or set **Build Command** to `npm run build` and
    **Output Directory** to `dist`.
 4. Add `VITE_TTS_URLS` as an environment variable with the public Render service
-   URL, for example `https://khmer-edge-tts.onrender.com`. Use the service root;
+   URL, for example `https://steavai-backend.onrender.com`. Use the service root;
    do not append `/tts` or `/health`. For multiple services, separate URLs with
    commas.
 5. Deploy. Redeploy after changing environment variables.
@@ -19,7 +19,8 @@ the Render TTS service receives Khmer text and voice settings.
 The Gemini API key is entered in the app and stored in that browser's local
 storage. Do not put it in Vercel environment variables. If a previously saved
 TTS URL overrides the deployed default, update or remove it in the app's TTS
-settings.
+settings. If a generated Khmer voice line cannot fit its available time, the
+app uses Gemini to shorten that translation and regenerate the line.
 
 ## Run locally
 

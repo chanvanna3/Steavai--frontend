@@ -1,9 +1,11 @@
 import type { DubSegment, VoiceClip } from "../types";
 
+export const maxPlaybackRate = 1.35;
+
 export function calculatePlaybackRate(
   clipDuration: number,
   slotDuration: number,
-  maxRate = 1.35,
+  maxRate = maxPlaybackRate,
 ): number {
   if (!Number.isFinite(clipDuration) || clipDuration <= 0) {
     throw new Error("TTS returned an audio clip with an invalid duration.");
@@ -24,7 +26,7 @@ export function fitVoiceClipsIntoGaps(
   segments: DubSegment[],
   clips: Array<VoiceClip | null>,
   videoDuration: number,
-  maxRate = 1.35,
+  maxRate = maxPlaybackRate,
 ): { segments: DubSegment[]; extendedLineIds: number[] } {
   const fitted = segments.map((segment) => ({ ...segment }));
   const ordered = segments
@@ -43,8 +45,9 @@ export function fitVoiceClipsIntoGaps(
     const nextStart = ordered[index + 1]?.segment.start ?? videoDuration;
     const availableEnd = Math.min(nextStart, videoDuration);
     const requiredEnd = segment.start + requiredSlot;
-    if (requiredEnd <= availableEnd) {
-      fitted[segmentIndex] = { ...segment, end: requiredEnd };
+    const extendedEnd = Math.min(requiredEnd, availableEnd);
+    if (extendedEnd > segment.end) {
+      fitted[segmentIndex] = { ...segment, end: extendedEnd };
       extendedLineIds.push(segment.id);
     }
   }

@@ -25,10 +25,10 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent } from "react";
 import type { DubSegment, LogEntry, ServiceState, VoiceClip, VoiceName } from "./types";
-import { transcribeAndTranslate } from "./utils/geminiService";
+import { shortenKhmerLine, transcribeAndTranslate } from "./utils/geminiService";
 import { extractAudio, exportDubbedVideo, splitAudioIntoChunks } from "./utils/ffmpegHelper";
 import { loadApiKeys, loadTtsUrls, loadVoice, saveApiKeys, saveTtsUrls, saveVoice } from "./utils/settings";
-import { fitVoiceClipsIntoGaps } from "./utils/timeline";
+import { fitVoiceClipsIntoGaps, maxPlaybackRate } from "./utils/timeline";
 import { synthesizeKhmerLine, wakeTtsServices } from "./utils/ttsService";
 
 type PipelineStage = "idle" | "extract" | "transcribe" | "voice" | "export" | "done" | "error";
@@ -279,7 +279,60 @@ function App() {
     translated: DubSegment[],
     generatedClips: Array<VoiceClip | null>,
   ) => {
-    const fit = fitVoiceClipsIntoGaps(translated, generatedClips, duration);
+    let fittedSegments = translated.map((segment) => ({ ...segment }));
+    const fittedClips = [...generatedClips];
+    let fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const tooLongIndexes = fit.segments.flatMap((segment, index) => {
+        const clip = fittedClips[index];
+        const availableDuration = segment.end - segment.start;
+        return clip && clip.duration / availableDuration > maxPlaybackRate + 0.01
+          ? [index]
+          : [];
+      });
+      if (!tooLongIndexes.length) break;
+      if (attempt === 2) {
+        const ids = tooLongIndexes.map((index) => fit.segments[index].id).join(", ");
+        throw new Error(
+          `Could not shorten voice line(s) ${ids} enough to fit. Edit the Khmer text or adjust the line timing, then export again.`,
+        );
+      }
+
+      for (const index of tooLongIndexes) {
+        const segment = fit.segments[index];
+        const slotDuration = segment.end - segment.start;
+        addLog(
+          `បន្ទាត់ ${segment.id} វែងជាងពេលទំនេរ។ កំពុងកាត់ឃ្លាខ្មែរ និងបង្កើតសំឡេងឡើងវិញ…`,
+          "info",
+        );
+        const shortenedText = await shortenKhmerLine(
+          segment,
+          slotDuration * maxPlaybackRate * 0.9,
+          keys,
+          (message) => addLog(message, "warning"),
+        );
+        if (shortenedText === segment.khmer_text) {
+          throw new Error(
+            `Gemini did not shorten Khmer line ${segment.id}. Edit the text manually and export again.`,
+          );
+        }
+        fittedSegments[index] = { ...fittedSegments[index], khmer_text: shortenedText };
+        fittedClips[index] = await synthesizeKhmerLine(
+          fittedSegments[index],
+          ttsUrls,
+          voice,
+          (url, message) => {
+            if (message !== "Voice generated") addLog(`${url}: ${message}`, "warning");
+          },
+        );
+        setSegments([...fittedSegments]);
+        setClips([...fittedClips]);
+        fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
+      }
+    }
+
+    fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
     if (fit.extendedLineIds.length) {
       setSegments(fit.segments);
       addLog(
@@ -287,6 +340,8 @@ function App() {
         "info",
       );
     }
+    setSegments(fit.segments);
+    setClips(fittedClips);
     setStage("export");
     setProgress(84);
     addLog("កំពុងលាយសំឡេងតាម timestamp និង copy video stream ដោយមិន re-encode frame។", "info");
@@ -294,7 +349,7 @@ function App() {
       selectedFile,
       duration,
       fit.segments,
-      generatedClips,
+      fittedClips,
       originalVolume / 100,
       (fraction) => setProgress(84 + Math.round(fraction * 15)),
     );

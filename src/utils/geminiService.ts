@@ -26,6 +26,14 @@ const responseSchema: Schema = {
   },
 };
 
+const conciseTranslationSchema: Schema = {
+  type: SchemaType.OBJECT,
+  properties: {
+    khmer_text: { type: SchemaType.STRING },
+  },
+  required: ["khmer_text"],
+};
+
 function apiErrorStatus(error: unknown): number {
   if (error && typeof error === "object" && "status" in error) {
     const status = Number(error.status);
@@ -66,13 +74,17 @@ function base64FromBlob(blob: Blob): Promise<string> {
   });
 }
 
-function getModel(apiKey: string, modelName: string): GenerativeModel {
+function getModel(
+  apiKey: string,
+  modelName: string,
+  schema: Schema = responseSchema,
+): GenerativeModel {
   const client = new GoogleGenerativeAI(apiKey);
   return client.getGenerativeModel({
     model: modelName,
     generationConfig: {
       responseMimeType: "application/json",
-      responseSchema,
+      responseSchema: schema,
     },
   });
 }
@@ -263,4 +275,81 @@ export async function transcribeAndTranslate(
     start: Math.max(0, segment.start),
     end: Math.min(totalDuration, segment.end),
   }));
+}
+
+export async function shortenKhmerLine(
+  segment: DubSegment,
+  targetDuration: number,
+  apiKeys: string[],
+  onStatus?: (message: string) => void,
+): Promise<string> {
+  const keys = apiKeys.map((key) => key.trim()).filter(Boolean);
+  if (!keys.length) throw new Error("Add at least one Gemini API key in Settings.");
+  if (!Number.isFinite(targetDuration) || targetDuration <= 0) {
+    throw new Error("A positive target duration is required to shorten a voice line.");
+  }
+
+  const prompt = [
+    "Rewrite the Khmer translation of one spoken line to be concise enough to speak naturally within the given time.",
+    "Preserve the original meaning, names, numbers, and speaker intent. Do not add information, explanations, or repeated phrases.",
+    "Return only a JSON object with one property named khmer_text. The value must contain only the revised Khmer line.",
+    `Target spoken duration: at most ${targetDuration.toFixed(1)} seconds.`,
+    `Original spoken line: ${JSON.stringify(segment.original_text)}`,
+    `Current Khmer translation: ${JSON.stringify(segment.khmer_text)}`,
+  ].join("\n");
+  const models = [...new Set([defaultModel, ...fallbackModels])];
+  let lastError: unknown;
+
+  for (const key of keys) {
+    let keyRateLimited = false;
+    let canTryNextKey = false;
+    for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
+      const modelName = models[modelIndex];
+      try {
+        const result = await getModel(key, modelName, conciseTranslationSchema)
+          .generateContent([{ text: prompt }]);
+        const parsed: unknown = JSON.parse(result.response.text());
+        if (
+          !parsed ||
+          typeof parsed !== "object" ||
+          !("khmer_text" in parsed) ||
+          typeof parsed.khmer_text !== "string" ||
+          !parsed.khmer_text.trim()
+        ) {
+          throw new Error("Gemini returned an invalid shortened Khmer line.");
+        }
+        return parsed.khmer_text.trim();
+      } catch (error) {
+        lastError = error;
+        const status = apiErrorStatus(error);
+        if (status === 429) {
+          keyRateLimited = true;
+          break;
+        }
+
+        const message = error instanceof Error ? error.message : String(error);
+        const overloaded = [500, 502, 503, 504].includes(status);
+        const unavailableModel =
+          status === 404 ||
+          (status === 400 &&
+            /model[^.]*not found|model[^.]*not available|no longer available/i.test(message));
+        if (overloaded || unavailableModel) {
+          if (modelIndex < models.length - 1) {
+            onStatus?.(
+              `Gemini ${modelName} មិនទាន់អាចប្រើបាន។ កំពុងសាកម៉ូដែល ${models[modelIndex + 1]}…`,
+            );
+            continue;
+          }
+          canTryNextKey = true;
+          break;
+        }
+        throw error;
+      }
+    }
+    if (keyRateLimited || canTryNextKey) continue;
+    break;
+  }
+
+  const details = lastError instanceof Error ? lastError.message : String(lastError);
+  throw new Error(`Gemini could not shorten the Khmer line. ${details}`);
 }
