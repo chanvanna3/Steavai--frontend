@@ -99,6 +99,8 @@ function App() {
   const [duration, setDuration] = useState(0);
   const [audio, setAudio] = useState<Blob | null>(null);
   const [keys, setKeys] = useState(loadApiKeys);
+  const keysRef = useRef(keys);
+  const [keyStorageError, setKeyStorageError] = useState(false);
   const [ttsUrls, setTtsUrls] = useState(loadTtsUrls);
   const [urlDraft, setUrlDraft] = useState("");
   const [addingServer, setAddingServer] = useState(false);
@@ -136,7 +138,6 @@ function App() {
     ]);
   }, []);
 
-  useEffect(() => saveApiKeys(keys), [keys]);
   useEffect(() => saveTtsUrls(ttsUrls), [ttsUrls]);
   useEffect(() => saveVoice(voice), [voice]);
   useEffect(() => saveAutoSubtitles(autoSubtitles), [autoSubtitles]);
@@ -239,8 +240,17 @@ function App() {
     if (dropped) void prepareVideo(dropped);
   };
 
+  const updateApiKeys = (update: (current: string[]) => string[]) => {
+    const nextKeys = update(keysRef.current);
+    keysRef.current = nextKeys;
+    setKeys(nextKeys);
+    setKeyStorageError(!saveApiKeys(nextKeys));
+  };
+
   const setKeyAt = (index: number, value: string) => {
-    setKeys((current) => current.map((key, keyIndex) => keyIndex === index ? value : key));
+    updateApiKeys((current) =>
+      current.map((key, keyIndex) => keyIndex === index ? value : key),
+    );
   };
 
   const addTtsServer = () => {
@@ -1089,7 +1099,12 @@ function App() {
                 </a>
                 <span>TRANSCRIBE · TRANSLATE</span>
               </div>
-              <p className="service-description">API key រក្សាទុកក្នុង localStorage និងផ្ញើពី browser ទៅ Google ផ្ទាល់។</p>
+              <p className="service-description">API key រក្សាទុកដោយស្វ័យប្រវត្តិក្នុង browser ពេលវាយ និងផ្ញើទៅ Google ផ្ទាល់។ កុំប្រើ Incognito ឬលុប browser data។</p>
+              {keyStorageError && (
+                <p className="key-storage-error" role="alert">
+                  Browser មិនអាចរក្សា API key បានទេ។ សូមបើក browser storage ឬបិទ private mode; key នេះអាចបាត់ពេល refresh។
+                </p>
+              )}
               <div className="key-list">
                 {keys.map((key, index) => (
                   <div className="key-row" key={`key-${index}`}>
@@ -1102,11 +1117,11 @@ function App() {
                       autoComplete="off"
                       aria-label={`Gemini API key ${index + 1}`}
                     />
-                    <button className="tiny-icon" onClick={() => setKeys((current) => current.length > 1 ? current.filter((_, item) => item !== index) : [""])} aria-label="Remove key"><X size={14} /></button>
+                    <button className="tiny-icon" onClick={() => updateApiKeys((current) => current.length > 1 ? current.filter((_, item) => item !== index) : [""])} aria-label="Remove key"><X size={14} /></button>
                   </div>
                 ))}
               </div>
-              <button className="add-button" onClick={() => setKeys((current) => [...current, ""])}><Plus size={14} /> បន្ថែម API key</button>
+              <button className="add-button" onClick={() => updateApiKeys((current) => [...current, ""])}><Plus size={14} /> បន្ថែម API key</button>
               <div className="key-footnote"><CircleDot size={11} /> {keys.filter((key) => key.trim()).length} keys · rotate on 429</div>
               <div className="model-picker">
                 <span>ម៉ូដែល AI</span>

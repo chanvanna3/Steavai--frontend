@@ -16,11 +16,13 @@ function readStorage(key: string): string | null {
   }
 }
 
-function writeStorage(key: string, value: string): void {
+function writeStorage(key: string, value: string): boolean {
   try {
     window.localStorage.setItem(key, value);
+    return true;
   } catch (error) {
     console.error(`Unable to save ${key} to browser storage.`, error);
+    return false;
   }
 }
 
@@ -47,8 +49,8 @@ export function loadApiKeys(): string[] {
   return keys.length ? keys : [""];
 }
 
-export function saveApiKeys(keys: string[]): void {
-  writeStorage(apiKeysStorageKey, JSON.stringify(keys));
+export function saveApiKeys(keys: string[]): boolean {
+  return writeStorage(apiKeysStorageKey, JSON.stringify(keys));
 }
 
 export function loadTtsUrls(): string[] {

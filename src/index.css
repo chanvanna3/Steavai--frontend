@@ -837,6 +837,12 @@ button:disabled {
   font-size: 9px;
 }
 
+.key-storage-error {
+  margin: -3px 0 2px;
+  color: #f28a92;
+  font-size: 9px;
+}
+
 .key-list,
 .tts-url-list {
   display: grid;
