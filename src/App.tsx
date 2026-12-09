@@ -984,7 +984,7 @@ function App() {
             <div className="service-divider" />
 
             <div className="service-block">
-              <div className="service-label"><Radio size={15} /><strong>Steav ai Server</strong><span>Steav TTS PROXY</span></div>
+              <div className="service-label"><Radio size={15} /><strong>Steav ai Server</strong><span>Steav Voice TTS</span></div>
               <p className="service-description">Free Built-in $teav Service #1 (Free1) ត្រូវបាន lock។ Check servers នឹង ping `/health`; server ទទួលតែ Khmer text និង voice settings មិនទទួល video/API key ទេ។</p>
               <div className="tts-url-list">
                 {(() => {
