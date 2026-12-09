@@ -55,7 +55,9 @@ lines move the preview to their timestamp without starting playback.
 
 Piseth and Sreymom are generated through the Steav Render TTS server. Gemini
 is used for transcription, translation, and shortening long Khmer lines; it is
-not used for voice generation.
+not used for voice generation. If a Gemini request fails due to a network,
+model availability, quota, or server error, the app tries its configured
+fallback models; authentication errors try the next configured API key.
 
 ## Run locally
 

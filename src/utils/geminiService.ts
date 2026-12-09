@@ -5,6 +5,7 @@ import {
   type Schema,
 } from "@google/generative-ai";
 import type { DubSegment } from "../types";
+import { geminiFallbackTarget } from "./geminiFallback.js";
 
 const defaultModel = import.meta.env.VITE_GEMINI_MODEL || "gemini-3.1-flash-lite";
 const fallbackModels = ["gemini-3.5-flash-lite", "gemini-3.6-flash"];
@@ -107,6 +108,7 @@ async function generateForChunk(
   let lastError: unknown;
   for (const key of keys) {
     let keyRateLimited = false;
+    let tryNextKey = false;
     for (let modelIndex = 0; modelIndex < models.length; modelIndex += 1) {
       const modelName = models[modelIndex];
       for (let attempt = 0; ; attempt += 1) {
@@ -120,18 +122,20 @@ async function generateForChunk(
         } catch (error) {
           lastError = error;
           const status = apiErrorStatus(error);
-          if (status === 429) {
-            keyRateLimited = true;
+          const fallbackTarget = geminiFallbackTarget(status);
+          if (fallbackTarget === "key") {
+            if (keys.length > 1) {
+              onStatus?.("Gemini បានបដិសេធ API key នេះ។ កំពុងសាក API key បន្ទាប់…");
+            }
+            tryNextKey = true;
             break;
           }
 
           const overloaded = [500, 502, 503, 504].includes(status);
-          const unavailableModel =
-            status === 404 ||
-            (status === 400 &&
-              /model[^.]*not found|model[^.]*not available|no longer available/i.test(
-                error instanceof Error ? error.message : String(error),
-              ));
+          if (status === 429 && modelIndex === models.length - 1) {
+            keyRateLimited = true;
+            break;
+          }
           if (overloaded && attempt < maxOverloadRetries) {
             const delay = retryDelay(error, attempt);
             onStatus?.(
@@ -140,20 +144,22 @@ async function generateForChunk(
             await wait(delay);
             continue;
           }
-          if (
-            (overloaded || unavailableModel) &&
-            modelIndex < models.length - 1
-          ) {
+          if (fallbackTarget === "model" && modelIndex < models.length - 1) {
             onStatus?.(
-              `Gemini ${modelName} មិនទាន់អាចប្រើបាន។ កំពុងសាកម៉ូដែល ${models[modelIndex + 1]}…`,
+              `Gemini ${modelName} មាន error${status ? ` (${status})` : ""}។ កំពុងសាកម៉ូដែល ${models[modelIndex + 1]}…`,
             );
+            break;
+          }
+          if (overloaded) {
+            tryNextKey = true;
             break;
           }
           throw error;
         }
       }
-      if (keyRateLimited) break;
+      if (keyRateLimited || tryNextKey) break;
     }
+    if (keyRateLimited || tryNextKey) continue;
   }
 
   const details = lastError instanceof Error ? lastError.message : String(lastError);
@@ -353,27 +359,32 @@ export async function shortenKhmerLine(
         } catch (error) {
           lastError = error;
           const status = apiErrorStatus(error);
-          if (status === 429) {
-            keyRateLimited = true;
+          const fallbackTarget = geminiFallbackTarget(status);
+          if (fallbackTarget === "key") {
+            if (keys.length > 1) {
+              onStatus?.("Gemini បានបដិសេធ API key នេះ។ កំពុងសាក API key បន្ទាប់…");
+            }
+            tryNextKey = true;
             break;
           }
 
-          const message = error instanceof Error ? error.message : String(error);
           const overloaded = [500, 502, 503, 504].includes(status);
-          const unavailableModel =
-            status === 404 ||
-            (status === 400 &&
-              /model[^.]*not found|model[^.]*not available|no longer available/i.test(message));
-          if (overloaded || unavailableModel) {
+          if (status === 429 && modelIndex === models.length - 1) {
+            keyRateLimited = true;
+            break;
+          }
+          if (fallbackTarget === "model") {
             if (modelIndex < models.length - 1) {
               onStatus?.(
-                `Gemini ${modelName} មិនទាន់អាចប្រើបាន។ កំពុងសាកម៉ូដែល ${models[modelIndex + 1]}…`,
+                `Gemini ${modelName} មាន error${status ? ` (${status})` : ""}។ កំពុងសាកម៉ូដែល ${models[modelIndex + 1]}…`,
               );
-            } else {
-              tryNextKey = true;
+              tryNextModel = true;
+              break;
             }
-            tryNextModel = true;
-            break;
+            if (overloaded) {
+              tryNextKey = true;
+              break;
+            }
           }
           throw error;
         }
