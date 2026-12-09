@@ -43,7 +43,11 @@ import {
   saveVoice,
   builtInTtsUrl,
 } from "./utils/settings";
-import { fitVoiceClipsIntoGaps, maxPlaybackRate } from "./utils/timeline";
+import {
+  fallbackPlaybackRate,
+  fitVoiceClipsIntoGaps,
+  maxPlaybackRate,
+} from "./utils/timeline";
 import { synthesizeKhmerLine, wakeTtsServices } from "./utils/ttsService";
 
 type PipelineStage = "idle" | "extract" | "transcribe" | "voice" | "export" | "done" | "error";
@@ -437,6 +441,7 @@ function App() {
   ) => {
     let fittedSegments = translated.map((segment) => ({ ...segment }));
     const fittedClips = [...generatedClips];
+    let exportPlaybackRate = maxPlaybackRate;
     let fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
 
     for (let attempt = 0; attempt <= maxShortenAttempts; attempt += 1) {
@@ -449,7 +454,20 @@ function App() {
       });
       if (!tooLongIndexes.length) break;
       if (attempt === maxShortenAttempts) {
-        const details = tooLongIndexes.map((index) => {
+        const cannotFitIndexes = tooLongIndexes.filter((index) => {
+          const clip = fittedClips[index];
+          const slotDuration = fit.segments[index].end - fit.segments[index].start;
+          return clip && clip.duration / slotDuration > fallbackPlaybackRate + 0.01;
+        });
+        if (!cannotFitIndexes.length) {
+          exportPlaybackRate = fallbackPlaybackRate;
+          addLog(
+            `បន្ទាត់ ${tooLongIndexes.map((index) => fit.segments[index].id).join(", ")} នៅវែងបន្តិច។ កំពុងបង្កើនល្បឿនសំឡេងបន្តិច ដើម្បីឲ្យ export បាន។`,
+            "warning",
+          );
+          break;
+        }
+        const details = cannotFitIndexes.map((index) => {
           const segment = fit.segments[index];
           const clip = fittedClips[index];
           const slotDuration = segment.end - segment.start;
@@ -514,10 +532,10 @@ function App() {
     }
 
     fit = fitVoiceClipsIntoGaps(fittedSegments, fittedClips, duration);
-    if (fit.extendedLineIds.length) {
+    if (fit.adjustedLineIds.length) {
       setSegments(fit.segments);
       addLog(
-        `បានពន្យារចុង subtitle ${fit.extendedLineIds.join(", ")} ចូលក្នុងចន្លោះស្ងាត់ ដើម្បីឲ្យសំឡេងសមនឹងពេលវេលា។`,
+        `បានកែពេលវេលា subtitle ${fit.adjustedLineIds.join(", ")} ដោយប្រើចន្លោះស្ងាត់ជុំវិញ ដើម្បីឲ្យសំឡេងសមនឹងពេលវេលា។`,
         "info",
       );
     }
@@ -552,6 +570,7 @@ function App() {
       blurOriginalSubtitles ? blurRegion : null,
       subtitleOverlays,
       (fraction) => setProgress(84 + Math.round(fraction * 15)),
+      exportPlaybackRate,
     );
     const nextUrl = URL.createObjectURL(result);
     setOutputUrl(nextUrl);

@@ -1,6 +1,7 @@
 import type { DubSegment, VoiceClip } from "../types";
 
-export const maxPlaybackRate = 1.35;
+export const maxPlaybackRate = 1.5;
+export const fallbackPlaybackRate = 1.75;
 
 export function calculatePlaybackRate(
   clipDuration: number,
@@ -27,12 +28,12 @@ export function fitVoiceClipsIntoGaps(
   clips: Array<VoiceClip | null>,
   videoDuration: number,
   maxRate = maxPlaybackRate,
-): { segments: DubSegment[]; extendedLineIds: number[] } {
+): { segments: DubSegment[]; adjustedLineIds: number[] } {
   const fitted = segments.map((segment) => ({ ...segment }));
   const ordered = segments
     .map((segment, index) => ({ segment, index }))
     .sort((left, right) => left.segment.start - right.segment.start);
-  const extendedLineIds: number[] = [];
+  const adjustedLineIds: number[] = [];
 
   for (let index = 0; index < ordered.length; index += 1) {
     const { segment, index: segmentIndex } = ordered[index];
@@ -42,17 +43,26 @@ export function fitVoiceClipsIntoGaps(
     const requiredSlot = clip.duration / maxRate + 0.05;
     if (segment.end - segment.start >= requiredSlot) continue;
 
+    const previousEnd = index > 0 ? fitted[ordered[index - 1].index].end : 0;
+    const availableStart = Math.max(0, previousEnd);
     const nextStart = ordered[index + 1]?.segment.start ?? videoDuration;
     const availableEnd = Math.min(nextStart, videoDuration);
-    const requiredEnd = segment.start + requiredSlot;
-    const extendedEnd = Math.min(requiredEnd, availableEnd);
-    if (extendedEnd > segment.end) {
-      fitted[segmentIndex] = { ...segment, end: extendedEnd };
-      extendedLineIds.push(segment.id);
+    const availableDuration = availableEnd - availableStart;
+    if (availableStart > segment.start || availableDuration <= segment.end - segment.start) continue;
+
+    const targetSlot = Math.min(requiredSlot, availableDuration);
+    const adjustedEnd = Math.min(
+      Math.max(segment.end, segment.start + targetSlot),
+      availableEnd,
+    );
+    const adjustedStart = Math.max(availableStart, adjustedEnd - targetSlot);
+    if (adjustedStart < segment.start || adjustedEnd > segment.end) {
+      fitted[segmentIndex] = { ...segment, start: adjustedStart, end: adjustedEnd };
+      adjustedLineIds.push(segment.id);
     }
   }
 
-  return { segments: fitted, extendedLineIds };
+  return { segments: fitted, adjustedLineIds };
 }
 
 export function validateDubTimeline(

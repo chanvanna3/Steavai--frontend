@@ -1,7 +1,7 @@
 import { FFmpeg } from "@ffmpeg/ffmpeg";
 import { toBlobURL } from "@ffmpeg/util";
 import type { DubSegment, NormalizedRegion, SubtitleOverlay, VoiceClip } from "../types";
-import { calculatePlaybackRate, validateDubTimeline } from "./timeline";
+import { calculatePlaybackRate, maxPlaybackRate, validateDubTimeline } from "./timeline";
 
 type ProgressHandler = (fraction: number) => void;
 
@@ -236,6 +236,7 @@ export async function exportDubbedVideo(
   blurRegion: NormalizedRegion | null,
   subtitleOverlays: SubtitleOverlay[],
   onProgress?: ProgressHandler,
+  playbackRateLimit = maxPlaybackRate,
 ): Promise<Blob> {
   validateDubTimeline(segments, clips, videoDuration);
   const ff = await getFFmpeg();
@@ -281,7 +282,7 @@ export async function exportDubbedVideo(
       const clip = clips[index];
       if (!clip) throw new Error(`Audio for line ${segment.id} is missing.`);
       const slotDuration = segment.end - segment.start;
-      const speed = calculatePlaybackRate(clip.duration, slotDuration);
+      const speed = calculatePlaybackRate(clip.duration, slotDuration, playbackRateLimit);
       const delay = Math.round(segment.start * 1000);
       const label = `voice${index}`;
       filterParts.push(
