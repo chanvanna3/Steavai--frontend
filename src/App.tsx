@@ -709,7 +709,16 @@ function App() {
   const activeSegmentIndex = Math.min(selectedSegmentIndex, Math.max(segments.length - 1, 0));
 
   return (
-    <div className="studio-shell">
+    <div
+      className="studio-shell"
+      onContextMenu={(event) => {
+        const target = event.target;
+        if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']")) {
+          return;
+        }
+        event.preventDefault();
+      }}
+    >
       <header className="topbar">
         <div className="hero-kicker"><span /> $TEAV AI · KHMER VIDEO STUDIO</div>
         <div className="brand-lockup">
