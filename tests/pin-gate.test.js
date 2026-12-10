@@ -48,7 +48,12 @@ test("trims whitespace around server-side environment values", async () => {
 test("serves the PIN screen instead of protected static assets", async () => {
   const response = await proxy(new Request("https://pin-test.example/assets/app.js"));
   assert.equal(response.status, 200);
-  assert.match(await response.text(), /name="pin"/);
+  const html = await response.text();
+  assert.match(html, /name="pin"/);
+  assert.ok(html.includes('href="https://steav.sombokrean.com/"'));
+  assert.ok(html.includes('href="http://t.me/babyhena"'));
+  assert.match(html, /Admin Telegram/);
+  assert.match(html, /@babyhena/);
 });
 
 test("rejects incorrect PINs and rate-limits repeated failures", async () => {
